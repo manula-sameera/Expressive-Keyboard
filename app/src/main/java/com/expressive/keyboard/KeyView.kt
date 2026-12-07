@@ -310,8 +310,9 @@ internal fun KeyView(
         DisposableEffect(holder) { onDispose { GlassMerge.remove(holder) } }
     }
     val isChar = key.type == KeyType.CHARACTER
-    val upHint = if (isChar) remember(label, variants, hold, userSet) {
-        hold ?: (if (userSet) UserVariants.primary(key.label) else null) ?: hintFor(label, variants)
+    val upHint = if (isChar) remember(label, variants, hold, userSet, key.hint) {
+        hold ?: (if (userSet) UserVariants.primary(key.label) else null)
+            ?: if (key.hint != null) key.hint.ifEmpty { null } else hintFor(label, variants)
     } else null
     val cKey by rememberUpdatedState(key)
     val cLabel by rememberUpdatedState(label)

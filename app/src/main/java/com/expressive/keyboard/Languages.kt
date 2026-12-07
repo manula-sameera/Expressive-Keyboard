@@ -43,11 +43,16 @@ class KeyboardLanguage(
     val rtl: Boolean = false,
     val fromPlugin: String? = null,
     /** Ряды заменены своей раскладкой из настроек. */
-    val customLayout: Boolean = false
+    val customLayout: Boolean = false,
+    /**
+     * Свои подсказки на клавишах (как в Helakuru): маленький знак есть только у этих клавиш, и удержание выбирает
+     * его по умолчанию. null — подсказка из вариантов удержания (цифра верхнего ряда, буква с Shift…).
+     */
+    val hints: Map<String, String>? = null
 ) {
     /** Тот же язык (словарь, голос, перевод) с другими рядами букв. */
     fun withRows(newRows: List<List<String>>): KeyboardLanguage = KeyboardLanguage(
-        id, label, spaceLabel, title, locale, newRows, shiftMap, accents, dict, hasCase, composer, autoCorrect, rtl, fromPlugin, true
+        id, label, spaceLabel, title, locale, newRows, shiftMap, accents, dict, hasCase, composer, autoCorrect, rtl, fromPlugin, true, hints
     )
 
     /** Язык правил и словаря: все английские варианты ведут себя как "en". */
@@ -107,9 +112,10 @@ object Languages {
     private fun L(
         id: String, label: String, space: String, title: String, locale: String, rows: List<String>,
         accents: String = "", shift: String = "", dict: String? = id, hasCase: Boolean = true,
-        composer: Composer = Composer.NONE, autoCorrect: Boolean = true, rtl: Boolean = false
+        composer: Composer = Composer.NONE, autoCorrect: Boolean = true, rtl: Boolean = false, hints: String = ""
     ) = KeyboardLanguage(
-        id, label, space, title, locale, rows.map(::r), sh(shift), acc(accents), dict, hasCase, composer, autoCorrect, rtl
+        id, label, space, title, locale, rows.map(::r), sh(shift), acc(accents), dict, hasCase, composer, autoCorrect, rtl,
+        hints = if (hints.isEmpty()) null else sh(hints)
     )
 
     private val QWERTY = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
@@ -292,13 +298,15 @@ object Languages {
             shift = "ຫໜ ມໝ ້໊ ່໋ ຍຽ ໃຼ",
             dict = null, hasCase = false, autoCorrect = false
         ),
-        // сингальский: раскладка Wijesekara
+        // сингальский: «умная» Wijesekara, как в Helakuru — ряды 10 · 10 · 8 без отдельной клавиши ඤ (она на удержании ක,
+        // ඥ — на удержании හ); подсказки только у знаков удержания. ෟ — Shift+්, как в обычной Wijesekara
         L(
             "si", "SI", "සිංහල", "Сингальский", "si-LK",
-            listOf("ු අ ැ ර එ හ ම ස ද ච ඤ", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග"),
-            accents = "අආඇඈ එඒඓ ඔඕඖ ෙෛොෝෞ දඳ ඩඬ ගඟ ජඦ ංඃ",
-            shift = "ුූ අඋ ැෑ රඍ එඔ හශ මඹ සෂ දධ චඡ ඤඥ ිී ාෘ ෙෆ ටඨ ය්‍ය වළු නණ කඛ තථ ංඞ ජඣ ඩඪ ඉඊ බභ පඵ ලළ ගඝ",
-            dict = "si", hasCase = false
+            listOf("ු අ ැ ර එ හ ම ස ද ච", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග"),
+            accents = "අආඇඈ එඒඓ ඔඕඖ ෙෛොෝෞ දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
+            shift = "ුූ අඋ ැෑ රඍ එඔ හශ මඹ සෂ දධ චඡ ්ෟ ිී ාෘ ෙෆ ටඨ ය්‍ය වළු නණ කඛ තථ ංඞ ජඣ ඩඪ ඉඊ බභ පඵ ලළ ගඝ",
+            dict = "si", hasCase = false,
+            hints = "දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ"
         ),
         L(
             "ps", "PS", "پښتو", "Пушту", "ps-AF",
@@ -617,7 +625,7 @@ object Languages {
         val primary: String
         val others = ArrayList<String>()
         when {
-            digit != null -> {
+            digit != null && lang.hints?.containsKey(key) != true -> {
                 primary = digit
                 others += key
                 if (shifted != null && !lang.hasCase) others += shifted
@@ -626,6 +634,7 @@ object Languages {
             acc.isNotEmpty() -> {
                 primary = acc.first()
                 others += key
+                if (digit != null) others += digit
                 others += acc.drop(1)
             }
             shifted != null && !lang.hasCase -> {
@@ -655,7 +664,8 @@ object Languages {
                 KeyModel(
                     label = k,
                     upperLabel = lang.shiftMap[k],
-                    langVariants = variantsFor(lang, k, digit)
+                    langVariants = variantsFor(lang, k, digit),
+                    hint = lang.hints?.let { it[k].orEmpty() }
                 )
             }
             if (ri == last) {
