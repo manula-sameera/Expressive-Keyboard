@@ -1466,6 +1466,8 @@ class ComposeKeyboardService : InputMethodService(),
     /** Буквы, огласовки и персидский полупробел продолжают слово. */
     private fun isWordLetter(ch: Char): Boolean {
         if (ch.isLetter() || (ch == Languages.ZERO_WIDTH_NON_JOINER && kb.language.id == "fa")) return true
+        // ්‍ය и ්‍ර: невидимый ZWJ внутри сингальского слова, иначе слово рвётся на этих знаках
+        if (ch == '\u200D' && kb.language.id == "si") return true
         val t = Character.getType(ch)
         return t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt()
     }

@@ -112,9 +112,11 @@ object Languages {
     private fun L(
         id: String, label: String, space: String, title: String, locale: String, rows: List<String>,
         accents: String = "", shift: String = "", dict: String? = id, hasCase: Boolean = true,
-        composer: Composer = Composer.NONE, autoCorrect: Boolean = true, rtl: Boolean = false, hints: String = ""
+        composer: Composer = Composer.NONE, autoCorrect: Boolean = true, rtl: Boolean = false, hints: String = "",
+        /** Варианты удержания из нескольких знаков (්‍ර), которые не записать строкой accents. */
+        moreAccents: Map<String, List<String>> = emptyMap()
     ) = KeyboardLanguage(
-        id, label, space, title, locale, rows.map(::r), sh(shift), acc(accents), dict, hasCase, composer, autoCorrect, rtl,
+        id, label, space, title, locale, rows.map(::r), sh(shift), acc(accents) + moreAccents, dict, hasCase, composer, autoCorrect, rtl,
         hints = if (hints.isEmpty()) null else sh(hints)
     )
 
@@ -298,15 +300,16 @@ object Languages {
             shift = "ຫໜ ມໝ ້໊ ່໋ ຍຽ ໃຼ",
             dict = null, hasCase = false, autoCorrect = false
         ),
-        // сингальский: «умная» Wijesekara, как в Helakuru — ряды 10 · 10 · 8 без отдельной клавиши ඤ (она на удержании ක,
-        // ඥ — на удержании හ); подсказки только у знаков удержания. ෟ — Shift+්, как в обычной Wijesekara
+        // сингальский: раскладка Wijesekara; «умная» Wijesekara (как в Helakuru) — в «Выбрать раскладку» (SMART_WIJESEKARA).
+        // Знаки удержания как в Helakuru: ඤ — у ක, ඥ — у හ, ්‍ර — у ු; подсказки только у них. ෟ — Shift+්
         L(
             "si", "SI", "සිංහල", "Сингальский", "si-LK",
-            listOf("ු අ ැ ර එ හ ම ස ද ච", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග"),
+            listOf("ු අ ැ ර එ හ ම ස ද ච ඤ", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග"),
             accents = "අආඇඈ එඒඓ ඔඕඖ ෙෛොෝෞ දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
-            shift = "ුූ අඋ ැෑ රඍ එඔ හශ මඹ සෂ දධ චඡ ්ෟ ිී ාෘ ෙෆ ටඨ ය්‍ය වළු නණ කඛ තථ ංඞ ජඣ ඩඪ ඉඊ බභ පඵ ලළ ගඝ",
+            shift = "ුූ අඋ ැෑ රඍ එඔ හශ මඹ සෂ දධ චඡ ඤඥ ්ෟ ිී ාෘ ෙෆ ටඨ ය්‍ය වළු නණ කඛ තථ ංඞ ජඣ ඩඪ ඉඊ බභ පඵ ලළ ගඝ",
             dict = "si", hasCase = false,
-            hints = "දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ"
+            hints = "ු්‍ර දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
+            moreAccents = mapOf("ු" to listOf("්‍ර"))
         ),
         L(
             "ps", "PS", "پښتو", "Пушту", "ps-AF",
@@ -578,9 +581,14 @@ object Languages {
             "Dvorak" to listOf("pyfgcrl", "aoeuidhtns", "qjkxbmwvz"),
             "ЙЦУКЕН" to listOf(RU_ROWS_1, RU_ROWS_2, RU_ROWS_3),
             "ЙЦУКЕН + ё ъ" to listOf(RU_ROWS_1 + "ъ", RU_ROWS_2, RU_ROWS_3 + "ё"),
-            "ЯВЕРТЫ (фонетическая)" to listOf("явертыуиопшщ", "асдфгчйклэю", "зьцжбнмх")
+            "ЯВЕРТЫ (фонетическая)" to listOf("явертыуиопшщ", "асдфгчйклэю", "зьцжбнмх"),
+            "Smart Wijesekara · සිංහල" to SMART_WIJESEKARA,
+            "Wijesekara · සිංහල" to listOf("ු අ ැ ර එ හ ම ස ද ච ඤ", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග")
         )
     }
+
+    /** Сингальская «умная» Wijesekara, как в Helakuru: ряды 10 · 10 · 8, ඤ не отдельной клавишей, а на удержании ක. */
+    val SMART_WIJESEKARA = listOf("ු අ ැ ර එ හ ම ස ද ච", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග")
 
     /** Язык из плагина: { "id", "name", "label", "locale", "rows": ["...", ...], "shift": {..}, "variants": {..} }. */
     fun parse(o: JSONObject, pluginId: String): KeyboardLanguage {
