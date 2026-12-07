@@ -341,7 +341,10 @@ internal fun KeyView(
     val speed2 = settings.pressAnimSpeed * settings.pressAnimSpeed
     val cSpeed2 by rememberUpdatedState(speed2)
     val weight = LocalKeyWeight.current
-    val hint = if (isChar && settings.showHints && !numberRow && style?.hideHint != true) upHint else null
+    // темы «как в Gboard» прячут подсказки (цифры, Shift), но свои подсказки языка (ඳ, ඤ у сингальского) — это знаки,
+    // которых нет на клавишах: их видно всегда, пока включены «Подсказки на клавишах»
+    val ownHint = !key.hint.isNullOrEmpty() && upHint == key.hint
+    val hint = if (isChar && settings.showHints && !numberRow && (style?.hideHint != true || ownHint)) upHint else null
 
     // клавиша видна модам: kb.keys(), kb.pressKey()
     val handle = remember(key, label) {
