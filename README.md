@@ -14,7 +14,7 @@ Highly customizable and extensible with plugins and JavaScript mods.
 
 ## Download
 
-Get the latest APK from [Releases](https://github.com/kotlalipopus/Expressive-Keyboard/releases/latest).
+Get the latest APK from [Releases](https://github.com/manula-sameera/Expressive-Keyboard/releases/latest).
 
 Requires Android 8.0 or newer.
 
@@ -36,7 +36,7 @@ Requires Android 8.0 or newer.
 
 ## Installation
 
-1. Download and install the APK from [Releases](https://github.com/kotlalipopus/Expressive-Keyboard/releases/latest).
+1. Download and install the APK from [Releases](https://github.com/manula-sameera/Expressive-Keyboard/releases/latest).
 2. Open the app and enable the keyboard in system settings.
 3. Select Expressive Keyboard as your input method.
 
@@ -62,7 +62,7 @@ You need Android Studio (or JDK 17 and Android SDK 35). The Expressive APIs come
 `material3:1.5.0-alpha13`, the newest version that still builds with compileSdk 35 and AGP 8.7.
 
 ```bash
-git clone https://github.com/kotlalipopus/Expressive-Keyboard.git
+git clone https://github.com/manula-sameera/Expressive-Keyboard.git
 cd Expressive-Keyboard
 ./gradlew assembleDebug
 ```
