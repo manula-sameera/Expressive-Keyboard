@@ -1075,6 +1075,7 @@ internal fun AboutContent(
                     "Amharic word list: Leipzig Corpora Collection (Wikipedia 2021, community 2017) — CC BY 4.0\n" +
                     "Sinhala word list: A Word Frequency List for Sinhala, © National Languages Processing Centre, " +
                     "University of Moratuwa (A. Fernando, G. Dias, ICON 2021) — CC BY 4.0\n" +
+                    "Sinhala word pairs: Leipzig Corpora Collection (Wikipedia 2011, 2014, 2016, 2021) — CC BY 4.0\n" +
                     "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)\n" +
                     "Nunito font — SIL OFL 1.1",
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant

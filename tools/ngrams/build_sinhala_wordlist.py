@@ -19,8 +19,13 @@ import sys
 import unicodedata
 import zipfile
 
-# буква, затем буквы, огласовки и ZWJ только после ් (්‍ය, ්‍ර)
-WORD = re.compile("^[අ-ෆ](?:[අ-ෆ්-ෟෲෳංඃ]|්‍)*$")
+# буква, затем буквы, огласовки и ZWJ только после ් (්‍ය, ්‍ර); ්+ZWJ проверяется первым
+WORD = re.compile("^[අ-ෆ](?:්‍|[අ-ෆ්-ෟෲෳංඃ])*$")
+
+
+def fragment(w):
+    """«ක්», «ප්»: обрывок слова, разрезанного на ZWJ (ප්‍ර → ප් + ර) — отдельным словом не бывает."""
+    return len(w) == 2 and w[1] == "\u0dca"
 
 
 def counts(path):
@@ -33,7 +38,7 @@ def counts(path):
                 if len(p) < 2 or not p[-1].isdigit():
                     continue
                 w = unicodedata.normalize("NFC", p[0])
-                if WORD.match(w):
+                if WORD.match(w) and not fragment(w):
                     c[w] += int(p[-1])
     return c
 

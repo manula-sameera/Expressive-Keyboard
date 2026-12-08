@@ -167,7 +167,9 @@ data class SuggestionChipModel(
     val isPrimary: Boolean = false,
     val isKeepExact: Boolean = false,
     val isUndo: Boolean = false,
-    val isCalculation: Boolean = false
+    val isCalculation: Boolean = false,
+    /** Эмодзи, которое человек обычно ставит после предыдущего слова: вставляется без «выучить слово». */
+    val isEmoji: Boolean = false
 ) {
     val isEmpty: Boolean get() = commitWord.isEmpty() && !isUndo
 
@@ -1250,7 +1252,52 @@ object WordPredictorEngine {
         val suffix = "|$w"
         userBigrams.keys.filter { it.startsWith("${lang.id}:") && it.endsWith(suffix) }.forEach { userBigrams.remove(it) }
         userTrigrams.keys.filter { it.startsWith("${lang.id}:") && it.endsWith(suffix) }.forEach { userTrigrams.remove(it) }
+        // долгое нажатие на эмодзи в подсказках — забыть и его
+        userBigrams.keys.filter { it.startsWith("$EMOJI_LANG:") && it.endsWith(suffix) }.forEach { userBigrams.remove(it) }
         scheduleSave(500L)
+    }
+
+    /**
+     * Эмодзи после слов: «සුදූ ❤️» — после «සුදූ» в подсказках будет ❤️. Хранятся вместе с парами слов (сохранение,
+     * старение, резервная копия — те же), под языком «emoji», которого нет среди настоящих языков.
+     */
+    private const val EMOJI_LANG = "emoji"
+
+    /** Запомнить [emoji], поставленное после последнего слова в [textBefore]. */
+    fun learnEmoji(textBefore: String, emoji: String) {
+        val e = emoji.trim()
+        // эмодзи — без букв («1️⃣» с цифрой — тоже эмодзи)
+        if (e.isEmpty() || e.length > 16 || e.any { it.isLetter() }) return
+        val w = wordBefore(textBefore)?.lowercase() ?: return
+        val key = "$EMOJI_LANG:$w|$e"
+        userBigrams[key] = (userBigrams[key] ?: 0) + 1
+        scheduleSave(3000L)
+    }
+
+    /** Последнее слово перед курсором, без пробелов и эмодзи после него: «Good morning සුදූ ❤️ » → «සුදූ». */
+    internal fun wordBefore(text: String): String? {
+        var end = text.length
+        while (end > 0) {
+            val c = text[end - 1]
+            val emojiPart = c.isSurrogate() || c == '\uFE0F' || c == '\uFE0E' || c == '\u200D' || c == '\u20E3' ||
+                Character.getType(c) == Character.OTHER_SYMBOL.toInt()
+            if (c.isWhitespace() || emojiPart) end-- else break
+        }
+        var start = end
+        while (start > 0 && isWordChar(text[start - 1])) start--
+        return text.substring(start, end).takeIf { w -> w.any { it.isLetter() } }
+    }
+
+    /** Эмодзи, которые после [word] ставили хотя бы дважды, — самые частые первыми. */
+    fun emojiAfter(word: String, limit: Int = 1): List<String> {
+        val prefix = "$EMOJI_LANG:${word.trim().lowercase()}|"
+        if (prefix.length <= EMOJI_LANG.length + 2) return emptyList()
+        return userBigrams.entries.asSequence()
+            .filter { it.value >= 2 && it.key.startsWith(prefix) }
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { it.key.substring(prefix.length) }
+            .toList()
     }
 
     fun flush() = scheduleSave(0L)
@@ -2375,6 +2422,19 @@ object WordPredictorEngine {
                     val pts = if (e.value >= 2) 12f + 2.2f * kotlin.math.ln(1f + e.value) else 1.8f
                     addScore(w, pts)
                 }
+            // свои связки на других языках (набраны хотя бы дважды): «morning» → «සුදූ» подсказывается и на
+            // английской раскладке — смешанные фразы набирают, не переключая язык ради одной подсказки
+            val ownLang = "${lang.id}:"
+            val after = "$prev|"
+            userBigrams.entries.asSequence()
+                .filter { e ->
+                    val k = e.key
+                    e.value >= 2 && !k.startsWith(ownLang) && !k.startsWith("$EMOJI_LANG:") &&
+                        k.indexOf(':').let { c -> c > 0 && k.startsWith(after, c + 1) }
+                }
+                .sortedByDescending { it.value }
+                .take(3)
+                .forEach { e -> addScore(e.key.substring(e.key.indexOf(':') + 1 + after.length), 10f + 2f * kotlin.math.ln(1f + e.value)) }
             // разговорные тройки слов
             val curatedTri = if (p2.isNotEmpty()) when (lang.baseId) {
                 "ru" -> ruTrigrams["$p2|$prev"].orEmpty()
@@ -2443,7 +2503,13 @@ object WordPredictorEngine {
         val left = if (undo != null) {
             SuggestionChipModel("↶ ${undo.originalWord}", undo.originalWord, isUndo = true)
         } else SuggestionChipModel(b, b)
-        val right = if (undo != null) SuggestionChipModel(b, b) else SuggestionChipModel(c, c)
+        // эмодзи, которое обычно ставят после этого слова, — справа, вместо третьего слова
+        val emoji = if (prev.isNotEmpty()) emojiAfter(prev).firstOrNull() else null
+        val right = when {
+            emoji != null -> SuggestionChipModel(emoji, emoji, isEmoji = true)
+            undo != null -> SuggestionChipModel(b, b)
+            else -> SuggestionChipModel(c, c)
+        }
         return PredictionSnapshot(listOf(left, SuggestionChipModel(a, a, isPrimary = true), right), null, "")
     }
 }

@@ -162,7 +162,8 @@ internal data class FieldFlags(
 private const val RESTORE_DELETED = "\u0000restore"
 
 /** Два последних слова перед курсором, между ними — только пробелы. */
-private val PREV2_RE = Regex("([\\p{L}\\p{M}'’-]+)\\s+([\\p{L}\\p{M}'’-]+)\\s*$")
+// ZWJ — внутри сингальских слов (ප්‍රශ්න)
+private val PREV2_RE = Regex("([\\p{L}\\p{M}\u200D'’-]+)\\s+([\\p{L}\\p{M}\u200D'’-]+)\\s*$")
 
 class ComposeKeyboardService : InputMethodService(),
     LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, KeyboardActions, ScriptBridge {
@@ -1443,6 +1444,13 @@ class ComposeKeyboardService : InputMethodService(),
         return if (m.groupValues[2].equals(prev, ignoreCase = true)) m.groupValues[1] else ""
     }
 
+    /** Эмодзи после слова: в следующий раз после этого слова оно будет в подсказках. */
+    private fun learnEmoji(emoji: String) {
+        if (flags.isPassword || !flags.suggestions || settings.incognito) return
+        val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: return
+        WordPredictorEngine.learnEmoji(before, emoji)
+    }
+
     private fun learn(previous: String, word: String, boost: Int = 1) {
         // латиница пиньиня/ромадзи — не слова языка
         if (Cjk.isCjk(kb.language.composer)) return
@@ -2617,6 +2625,14 @@ class ComposeKeyboardService : InputMethodService(),
         }
         val ic = currentInputConnection ?: return
         glideWord = false
+        // эмодзи из подсказок: вставить с пробелом; прошлое слово остаётся контекстом для следующего
+        if (chip.isEmoji) {
+            learnEmoji(chip.commitWord)
+            EmojiRecents.add(this, chip.commitWord)
+            commitEditorText(chip.commitWord + " ")
+            autoSpace = true
+            return
+        }
         val tw = tapWord
         if (tw != null && composing.isEmpty() && !chip.isUndo) {
             replaceTapWord(ic, tw, chip)
@@ -2679,6 +2695,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (settings.clipboardHideOnType && kb.clipOffer != null) clearClipOffer()
         HapticsEngine.keyPress(this, inputView, settings, false)
         EmojiRecents.add(this, emoji)
+        learnEmoji(emoji)
         commitText(emoji)
         // как в Gboard: выбрали эмодзи — сразу вернулись к буквам, не закрывая панель вручную
         if (settings.emojiReturnToKeyboard && (kb.panel == ActivePanel.EMOJI || kb.panel == ActivePanel.EMOJI_SEARCH)) {
