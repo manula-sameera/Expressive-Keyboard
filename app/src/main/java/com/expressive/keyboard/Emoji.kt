@@ -257,6 +257,9 @@ object EmojiStyles {
 
     fun cached(style: String, sheet: Int): ImageBitmap? = sheets.get("$style/$sheet")
 
+    /** Лист — 4 МБ в памяти: когда клавиатура скрыта и системе не хватает памяти, листы освобождаются. */
+    fun trimMemory() = sheets.evictAll()
+
     suspend fun sheet(context: Context, style: String, sheet: Int): ImageBitmap? {
         val key = "$style/$sheet"
         sheets.get(key)?.let { return it }

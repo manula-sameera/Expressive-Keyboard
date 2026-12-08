@@ -70,6 +70,14 @@ cd Expressive-Keyboard
 Install Android NDK (Side by side) version `28.2.13676358` from the Android Studio SDK Manager to build QuickJS.
 The APK will be in `app/build/outputs/apk/debug/`.
 
+### Publishing a release
+
+The **Release** workflow (`.github/workflows/release.yml`) builds a signed APK and attaches it to a GitHub Release.
+Add the repository secrets `RELEASE_KEYSTORE_BASE64` (`base64 -w0 release.jks`), `RELEASE_STORE_PASSWORD`,
+`RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`, bump `versionCode`/`versionName` in `app/build.gradle.kts`, then
+push a matching tag (`git tag v11.4.0 && git push origin v11.4.0`) or run the workflow from the Actions tab.
+The plain **Build APK** workflow only uploads build artifacts and never creates a release.
+
 To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 `app/src/main/java/com/expressive/keyboard/Common.kt`. Without a key, a built-in GIF set is used.
 

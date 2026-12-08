@@ -332,43 +332,174 @@ class RareWords private constructor(
 }
 
 /**
+ * Текстовые файлы из assets. Большие словари лежат в APK сжатыми XZ («<путь>.xz», см. xzAssets в
+ * app/build.gradle.kts) — так APK меньше на ~3 МБ; если .xz нет (тесты, старая сборка), читается сам .txt.
+ */
+object AssetText {
+    fun open(context: Context, path: String): java.io.BufferedReader {
+        val am = context.assets
+        val input = try {
+            org.tukaani.xz.XZInputStream(am.open("$path.xz", android.content.res.AssetManager.ACCESS_STREAMING).buffered(1 shl 16))
+        } catch (e: java.io.FileNotFoundException) {
+            am.open(path, android.content.res.AssetManager.ACCESS_STREAMING)
+        }
+        return java.io.BufferedReader(java.io.InputStreamReader(input, Charsets.UTF_8), 1 shl 16)
+    }
+}
+
+/**
  * Пары слов из Google Books Ngrams (dict/<code>_bi.txt): что идёт за предыдущим словом и насколько вероятно.
  * Хранится массивами, а не картой строк: 200 000 пар занимают единицы мегабайт памяти.
  * Строка файла: «слово следующее/вес следующее/вес …», вес = round(-2·ln P), варианты по убыванию вероятности.
  */
-class BigramModel(lines: List<String>) {
-    private val vocab: Array<String>
-    private val starts: IntArray
-    private val prevs: IntArray
-    private val nexts: IntArray
-    private val weights: ByteArray
+class BigramModel private constructor(
+    private val vocab: Array<String>,
+    private val starts: IntArray,
+    private val prevs: IntArray,
+    private val nexts: IntArray,
+    private val weights: ByteArray,
+) {
+    constructor(lines: List<String>) : this(Builder().apply { lines.forEach { add(it) } })
 
-    init {
-        val all = java.util.TreeSet<String>()
-        val rows = lines.mapNotNull { l -> l.split(' ').takeIf { it.size >= 2 } }
-        for (r in rows) {
-            all += r[0]
-            for (i in 1 until r.size) all += r[i].substringBefore('/')
-        }
-        vocab = all.toTypedArray()
-        val sorted = rows.sortedBy { it[0] }
-        val total = sorted.sumOf { it.size - 1 }
-        prevs = IntArray(sorted.size)
-        starts = IntArray(sorted.size + 1)
-        nexts = IntArray(total)
-        weights = ByteArray(total)
-        var k = 0
-        sorted.forEachIndexed { n, r ->
-            prevs[n] = java.util.Arrays.binarySearch(vocab, r[0])
-            starts[n] = k
-            for (i in 1 until r.size) {
-                val cut = r[i].lastIndexOf('/')
-                nexts[k] = java.util.Arrays.binarySearch(vocab, r[i].substring(0, cut))
-                weights[k] = (r[i].substring(cut + 1).toIntOrNull() ?: 40).toByte()
-                k++
+    private constructor(b: Builder) : this(b.vocab(), b.starts, b.prevs, b.nexts, b.weights)
+
+    /**
+     * Разбор строк по одной, без split: слова сразу превращаются в номера. Раньше весь файл читался в список строк
+     * и каждая резалась на подстроки — для русских пар это сотни мегабайт мусора и долгие паузы сборщика.
+     */
+    private class Builder {
+        private val ids = HashMap<String, Int>(1 shl 16)
+        private val words = ArrayList<String>(1 shl 16)
+        private var rowPrev = IntArray(1024)
+        private var rowStart = IntArray(1025)
+        private var rows = 0
+        private var next = IntArray(1 shl 14)
+        private var weight = ByteArray(1 shl 14)
+        private var total = 0
+        lateinit var starts: IntArray
+        lateinit var prevs: IntArray
+        lateinit var nexts: IntArray
+        lateinit var weights: ByteArray
+        private var sortedWords: Array<String>? = null
+
+        private fun id(w: String): Int = ids.getOrPut(w) { words.add(w); words.size - 1 }
+
+        /** Строка «слово следующее/вес следующее/вес …»; join — склеить первые два слова через «|» (тройки). */
+        fun add(line: String, join: Boolean = false) {
+            var head = line.indexOf(' ')
+            if (head <= 0) return
+            if (join) {
+                val second = line.indexOf(' ', head + 1)
+                if (second < 0) return
+                head = second
             }
+            if (head + 1 >= line.length) return
+            val prevWord = if (join) line.substring(0, line.indexOf(' ')) + "|" + line.substring(line.indexOf(' ') + 1, head)
+                else line.substring(0, head)
+            if (rows + 1 >= rowPrev.size) {
+                rowPrev = rowPrev.copyOf(rowPrev.size * 2)
+                rowStart = rowStart.copyOf(rowStart.size * 2)
+            }
+            rowPrev[rows] = id(prevWord)
+            rowStart[rows] = total
+            var i = head + 1
+            while (i < line.length) {
+                var end = line.indexOf(' ', i)
+                if (end < 0) end = line.length
+                if (end > i) {
+                    val cut = line.lastIndexOf('/', end - 1).takeIf { it >= i } ?: end
+                    if (total == next.size) {
+                        next = next.copyOf(total * 2)
+                        weight = weight.copyOf(total * 2)
+                    }
+                    next[total] = id(line.substring(i, cut))
+                    weight[total] = (if (cut < end) parseWeight(line, cut + 1, end) else 40).toByte()
+                    total++
+                }
+                i = end + 1
+            }
+            rows++
         }
-        starts[sorted.size] = k
+
+        private fun parseWeight(s: String, from: Int, to: Int): Int {
+            var v = 0
+            for (k in from until to) {
+                val d = s[k] - '0'
+                if (d !in 0..9) return 40
+                v = v * 10 + d
+            }
+            return if (to > from) v else 40
+        }
+
+        /** Словарь по алфавиту, номера слов — в нём; строки — по предыдущему слову (как раньше). */
+        fun vocab(): Array<String> {
+            sortedWords?.let { return it }
+            val order = (0 until words.size).sortedWith { x, y -> words[x].compareTo(words[y]) }
+            val remap = IntArray(words.size)
+            order.forEachIndexed { pos, old -> remap[old] = pos }
+            val sorted = Array(words.size) { words[order[it]] }
+            rowStart[rows] = total
+            val rowOrder = (0 until rows).sortedBy { remap[rowPrev[it]] }
+            prevs = IntArray(rows)
+            starts = IntArray(rows + 1)
+            nexts = IntArray(total)
+            weights = ByteArray(total)
+            var k = 0
+            rowOrder.forEachIndexed { n, r ->
+                prevs[n] = remap[rowPrev[r]]
+                starts[n] = k
+                for (j in rowStart[r] until rowStart[r + 1]) {
+                    nexts[k] = remap[next[j]]
+                    weights[k] = weight[j]
+                    k++
+                }
+            }
+            starts[rows] = k
+            sortedWords = sorted
+            return sorted
+        }
+    }
+
+    /** Двоичный кэш: при следующих запусках модель читается за десятки миллисекунд, без разбора текста. */
+    fun save(file: java.io.File) {
+        java.io.DataOutputStream(file.outputStream().buffered(1 shl 16)).use { o ->
+            o.writeInt(CACHE_VERSION)
+            o.writeInt(vocab.size)
+            for (w in vocab) o.writeUTF(w)
+            o.writeInt(prevs.size)
+            o.writeInt(nexts.size)
+            val b = java.nio.ByteBuffer.allocate((prevs.size + starts.size + nexts.size) * 4)
+            b.asIntBuffer().also { it.put(prevs); it.put(starts); it.put(nexts) }
+            o.write(b.array())
+            o.write(weights)
+        }
+    }
+
+    companion object {
+        private const val CACHE_VERSION = 1
+
+        fun parse(reader: java.io.BufferedReader, trigrams: Boolean = false): BigramModel {
+            val b = Builder()
+            reader.useLines { lines -> lines.forEach { b.add(it, trigrams) } }
+            return BigramModel(b)
+        }
+
+        fun load(file: java.io.File): BigramModel? = runCatching {
+            if (!file.exists()) return null
+            java.io.DataInputStream(file.inputStream().buffered(1 shl 16)).use { i ->
+                if (i.readInt() != CACHE_VERSION) return null
+                val vocab = Array(i.readInt()) { i.readUTF() }
+                val rows = i.readInt()
+                val total = i.readInt()
+                val bytes = ByteArray((rows + rows + 1 + total) * 4).also { i.readFully(it) }
+                val ints = java.nio.ByteBuffer.wrap(bytes).asIntBuffer()
+                val prevs = IntArray(rows).also { ints.get(it) }
+                val starts = IntArray(rows + 1).also { ints.get(it) }
+                val nexts = IntArray(total).also { ints.get(it) }
+                val weights = ByteArray(total).also { i.readFully(it) }
+                BigramModel(vocab, starts, prevs, nexts, weights)
+            }
+        }.getOrNull()
     }
 
     private fun row(prev: String): Int {
@@ -508,7 +639,7 @@ object Dictionaries {
 
     fun bundled(context: Context, code: String): Boolean {
         val list = bundledList ?: runCatching { context.assets.list("dict")?.toSet() }.getOrNull().orEmpty().also { bundledList = it }
-        return "$code.txt" in list
+        return "$code.txt" in list || "$code.txt.xz" in list
     }
 
     fun file(context: Context, code: String) = File(File(context.applicationContext.filesDir, DIR), "$code.txt")
@@ -520,7 +651,7 @@ object Dictionaries {
         when {
             bundled(context, code) -> {
                 dropDownloaded(context, code)
-                context.assets.open("dict/$code.txt").bufferedReader().use { it.readLines() }
+                AssetText.open(context, "dict/$code.txt").use { it.readLines() }
             }
             f.exists() && f.length() > 0 -> f.readLines()
             else -> null
@@ -546,7 +677,7 @@ object Dictionaries {
         val own = moreFile(context, code)
         if (!bundled(context, code) && own.exists() && own.length() > 0) RareWords.parse(own.readLines())
         else if (!bundled(context, code + "_more")) null
-        else RareWords.parse(context.assets.open("dict/${code}_more.txt").bufferedReader().use { it.readLines() })
+        else RareWords.parse(AssetText.open(context, "dict/${code}_more.txt").use { it.readLines() })
     }.getOrNull()
 
     /** Редкие слова: из кэша, а при первом запуске новой версии — из текста, с сохранением в кэш. */
@@ -567,31 +698,40 @@ object Dictionaries {
         return rare
     }
 
-    fun readBigrams(context: Context, code: String): BigramModel? = runCatching {
-        if (!bundled(context, code + "_bi")) null
-        else BigramModel(context.assets.open("dict/${code}_bi.txt").bufferedReader().use { it.readLines() })
-    }.getOrNull()
+    fun readBigrams(context: Context, code: String): BigramModel? =
+        cachedModel(context, code + "_bi") { BigramModel.parse(AssetText.open(context, "dict/${code}_bi.txt")) }
 
     /** Тройки: строки «слово слово следующее/вес …» → модель с контекстом «слово|слово». */
-    fun readTrigrams(context: Context, code: String): BigramModel? = runCatching {
-        if (!bundled(context, code + "_tri")) null
-        else BigramModel(context.assets.open("dict/${code}_tri.txt").bufferedReader().use { r ->
-            r.readLines().mapNotNull { l ->
-                val a = l.indexOf(' ')
-                if (a <= 0) null else l.substring(0, a) + "|" + l.substring(a + 1)
+    fun readTrigrams(context: Context, code: String): BigramModel? =
+        cachedModel(context, code + "_tri") { BigramModel.parse(AssetText.open(context, "dict/${code}_tri.txt"), trigrams = true) }
+
+    /** Пары и тройки разбираются из текста один раз на версию приложения, дальше читаются из двоичного кэша. */
+    private fun cachedModel(context: Context, name: String, build: () -> BigramModel): BigramModel? = runCatching {
+        if (!bundled(context, name)) return null
+        val stamp = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        val dir = File(context.cacheDir, "dict")
+        val cache = File(dir, "$name-$stamp.bin")
+        BigramModel.load(cache)?.let { return it }
+        build().also { model ->
+            runCatching {
+                dir.mkdirs()
+                dir.listFiles()?.filter { it.name.startsWith("$name-") }?.forEach { it.delete() }
+                val tmp = File(dir, cache.name + ".tmp")
+                model.save(tmp)
+                tmp.renameTo(cache)
             }
-        })
+        }
     }.getOrNull()
 
     fun readNames(context: Context, code: String): Set<String> = runCatching {
         if (!bundled(context, code + "_names")) emptySet()
-        else context.assets.open("dict/${code}_names.txt").bufferedReader().use { r -> r.readLines().filter { it.isNotBlank() }.toHashSet() }
+        else AssetText.open(context, "dict/${code}_names.txt").use { r -> r.readLines().filter { it.isNotBlank() }.toHashSet() }
     }.getOrDefault(emptySet())
 
     /** Частые ошибки написания «ошибка правильно» (dict/<code>_typos.txt). */
     fun readTypos(context: Context, code: String): Map<String, String> = runCatching {
         if (!bundled(context, code + "_typos")) emptyMap()
-        else context.assets.open("dict/${code}_typos.txt").bufferedReader().use { r ->
+        else AssetText.open(context, "dict/${code}_typos.txt").use { r ->
             r.readLines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         }
     }.getOrDefault(emptyMap())

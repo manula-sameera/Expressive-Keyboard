@@ -799,7 +799,13 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isInputViewShown) WordPredictorEngine.trimMemory()
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND && !isInputViewShown) {
+            WordPredictorEngine.trimMemory()
+            // картинки (листы эмодзи до 16 МБ, миниатюры буфера, свои иконки) заново читаются при следующем показе
+            EmojiStyles.trimMemory()
+            ClipImages.trimMemory()
+            IconStore.trimMemory()
+        }
     }
 
     override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {

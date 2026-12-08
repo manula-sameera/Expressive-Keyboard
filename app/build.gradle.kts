@@ -23,13 +23,18 @@ android {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 42
-        versionName = "11.3.0"
+        versionCode = 43
+        versionName = "11.4.0"
         vectorDrawables {
             useSupportLibrary = true
         }
         // в APK остаются только нужные языки ресурсов библиотек
         resourceConfigurations += listOf("ru", "en")
+        // QuickJS собирается только для ARM: это все телефоны; x86/x86_64 (эмуляторы, старые планшеты Intel)
+        // добавляли к APK ~2 МБ. Без библиотеки моды работают на Rhino.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
 
         // ключи GIF-сервисов — из local.properties (он не попадает в git): KLIPY_API_KEY=… и/или GIPHY_API_KEY=…
         val local = Properties().apply {
@@ -108,6 +113,13 @@ android {
         checkReleaseBuilds = false
     }
 
+    androidResources {
+        // большие словари попадают в APK сжатыми XZ (задача xzAssets ниже), исходные .txt — нет
+        ignoreAssetsPatterns += xzAssetFiles().map { "!" + it.name }
+        // .xz уже сжат: в APK хранится как есть, без лишнего deflate и с быстрым чтением
+        noCompress += "xz"
+    }
+
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
@@ -117,13 +129,66 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/*.version"
-            // kotlin/*.kotlin_builtins не вырезаем: без них не работает Jackson в SDK Anthropic
             excludes += "DebugProbesKt.bin"
-            // служебные файлы лицензий из библиотек SDK Anthropic (Jackson, Apache HttpClient)
+            // метаданные Kotlin для рефлексии: kotlin-reflect в приложении не используется
+            excludes += "kotlin/**.kotlin_builtins"
+            excludes += "META-INF/*.kotlin_module"
             excludes += "META-INF/DEPENDENCIES"
             excludes += "META-INF/{LICENSE,LICENSE.txt,LICENSE.md,NOTICE,NOTICE.txt,NOTICE.md}"
-            excludes += "META-INF/FastDoubleParser-*"
+            // Rhino: отладчик и консоль не входят в приложение, сообщения нужны только английские
+            excludes += "org/mozilla/javascript/tools/**"
+            excludes += "org/mozilla/javascript/resources/Messages_fr.properties"
         }
+        jniLibs {
+            // .so хранятся в APK сжатыми: скачивать меньше (QuickJS сжимается вдвое)
+            useLegacyPackaging = true
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Словари в XZ. Текстовые списки слов (dict/, ja/, zh/) — две трети APK; deflate внутри APK сжимает их
+// хуже, чем LZMA2: XZ экономит ~3 МБ. В репозитории остаются .txt (их читают тесты и правят скрипты),
+// а в APK кладутся <имя>.txt.xz; приложение читает их через AssetText. Словарь LZMA2 — 2 МБ:
+// столько памяти нужно распаковщику (с настройками xz -9 по умолчанию было бы 64 МБ).
+// ---------------------------------------------------------------------------------------------
+fun xzAssetFiles(): List<File> {
+    val root = file("src/main/assets")
+    return listOf("dict", "ja", "zh").flatMap { dir ->
+        File(root, dir).listFiles { f -> f.isFile && f.extension == "txt" && f.length() > 32 * 1024 }.orEmpty().toList()
+    }.sortedBy { it.path }
+}
+
+abstract class XzAssets : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val assetsRoot: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun compress() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        val root = assetsRoot.get().asFile
+        val options = org.tukaani.xz.LZMA2Options(9).apply { dictSize = 2 shl 20 }
+        for (src in sources.files.sortedBy { it.path }) {
+            val dst = File(out, src.relativeTo(root).path + ".xz")
+            dst.parentFile.mkdirs()
+            dst.outputStream().buffered().use { o ->
+                org.tukaani.xz.XZOutputStream(o, options, org.tukaani.xz.XZ.CHECK_CRC32).use { x -> src.inputStream().use { it.copyTo(x) } }
+            }
+        }
+    }
+}
+
+val xzAssets = tasks.register<XzAssets>("xzAssets") {
+    sources.from(xzAssetFiles())
+    assetsRoot.set(layout.projectDirectory.dir("src/main/assets"))
+    outputDir.set(layout.buildDirectory.dir("generated/xzAssets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(xzAssets, XzAssets::outputDir)
     }
 }
 
@@ -259,14 +324,15 @@ dependencies {
 
     // исправление текста Gemini Nano прямо на телефоне (через AICore, без ключа и интернета)
     implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")
-    // исправление текста с помощью Claude (ключ API пользователя)
-    implementation("com.anthropic:anthropic-java:2.34.0")
 
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-gif:2.6.0")
 
     // JavaScript для модов (плагинов со скриптами): чистая Java, работает в режиме интерпретатора
     implementation("org.mozilla:rhino:1.7.15")
+
+    // распаковка словарей, которые лежат в APK в XZ (см. xzAssets): только декодер, ~40 КБ после R8
+    implementation("org.tukaani:xz:1.10")
 
     // ставит baseline-профили Compose при установке: быстрее первый показ клавиатуры и прокрутка
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")

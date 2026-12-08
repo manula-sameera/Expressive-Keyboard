@@ -401,7 +401,12 @@ object ScriptHost {
             val runtime = runCatching {
                 when (p.scriptEngine) {
                     PluginScriptEngine.RHINO -> RhinoPluginRuntime()
-                    PluginScriptEngine.QUICKJS -> QuickJsPluginRuntime(context.assets)
+                    // QuickJS собран только для ARM: на x86 (эмулятор) мод запускается на Rhino
+                    PluginScriptEngine.QUICKJS -> runCatching { QuickJsPluginRuntime(context.assets) }.getOrElse {
+                        if (it !is LinkageError) throw it
+                        log(p.id, "QuickJS → Rhino")
+                        RhinoPluginRuntime()
+                    }
                 }
             }.onFailure { log(p.id, "✕ " + describe(it)) }.getOrNull() ?: continue
             m.runtime = runtime

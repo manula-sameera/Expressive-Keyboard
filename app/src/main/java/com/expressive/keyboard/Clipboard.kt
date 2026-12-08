@@ -85,6 +85,8 @@ object ClipImages {
 
     fun cachedThumbnail(entry: String, maxPx: Int): ImageBitmap? = thumbs.get("$maxPx|$entry")
 
+    fun trimMemory() = thumbs.evictAll()
+
     /** Уменьшенная копия для плитки: не больше maxPx по большей стороне. */
     fun thumbnail(entry: String, maxPx: Int): ImageBitmap? = cachedThumbnail(entry, maxPx) ?: runCatching {
         val f = file(entry)

@@ -214,6 +214,8 @@ object IconStore {
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.asAndroidBitmap().byteCount
     }
 
+    fun trimMemory() = cache.evictAll()
+
     fun decodeDataUri(uri: String): ImageBitmap? {
         cache.get(uri)?.let { return it }
         return runCatching {
