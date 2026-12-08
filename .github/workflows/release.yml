@@ -1,40 +1,15 @@
 name: Release
 
-# Builds a signed release APK and attaches it to a GitHub Release.
-#
-# Run it either way:
-#   • push a tag:  git tag v11.4.0 && git push origin v11.4.0
-#   • or: Actions → Release → Run workflow (the tag defaults to v<versionName> from app/build.gradle.kts)
-#
-# Signing (repository secrets, Settings → Secrets and variables → Actions):
-#   RELEASE_KEYSTORE_BASE64   base64 of the .jks/.p12 keystore   (base64 -w0 release.jks)
-#   RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
-# Optional, only if installed copies were signed with an older key (APK Signature Scheme v3 rotation):
-#   ROTATION_OLD_KEYSTORE_BASE64, ROTATION_OLD_STORE_PASSWORD, ROTATION_OLD_KEY_ALIAS, ROTATION_OLD_KEY_PASSWORD
-#
-# Without RELEASE_KEYSTORE_BASE64 the job stops: an APK signed with the runner's throwaway debug key
-# can't update an installed copy (this is how 11.2.0 ended up with a foreign signature).
+# Push a tag like v11.3.2 to publish a signed APK as a GitHub release of this repository.
+# The app's update checker (Updater.kt) reads these releases. The tag must equal versionName in
+# app/build.gradle.kts, and versionCode must be higher than in the previous release.
 
 on:
   push:
     tags: [ "v*" ]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag, e.g. v11.4.0 (empty: v<versionName>)"
-        required: false
-        default: ""
-      prerelease:
-        description: "Mark as pre-release"
-        type: boolean
-        default: false
 
 permissions:
   contents: write
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   release:
@@ -44,95 +19,46 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Version and tag
+      - name: Check tag matches versionName
         id: version
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          VERSION=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
-          [ -n "$VERSION" ] || { echo "::error::versionName not found in app/build.gradle.kts"; exit 1; }
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG="$GITHUB_REF_NAME"
-          else
-            TAG="${INPUT_TAG:-v$VERSION}"
-          fi
-          if [ "$TAG" != "v$VERSION" ]; then
-            echo "::error::Tag $TAG does not match versionName $VERSION (expected v$VERSION). Bump the version or fix the tag."
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$version" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version in app/build.gradle.kts"
             exit 1
           fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Android setup
         uses: ./.github/actions/android-setup
 
-      - name: Signing key
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          ROTATION_OLD_KEYSTORE_BASE64: ${{ secrets.ROTATION_OLD_KEYSTORE_BASE64 }}
-          ROTATION_OLD_STORE_PASSWORD: ${{ secrets.ROTATION_OLD_STORE_PASSWORD }}
-          ROTATION_OLD_KEY_ALIAS: ${{ secrets.ROTATION_OLD_KEY_ALIAS }}
-          ROTATION_OLD_KEY_PASSWORD: ${{ secrets.ROTATION_OLD_KEY_PASSWORD }}
-        run: |
-          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "::error::Secret RELEASE_KEYSTORE_BASE64 is not set. Add the release keystore (see the top of release.yml)."
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/keys"
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/release.jks"
-          {
-            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/keys/release.jks"
-            echo "RELEASE_STORE_PASSWORD=$RELEASE_STORE_PASSWORD"
-            echo "RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS"
-            echo "RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD"
-          } >> local.properties
-          if [ -n "$ROTATION_OLD_KEYSTORE_BASE64" ]; then
-            echo "$ROTATION_OLD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/old.jks"
-            {
-              echo "ROTATION_OLD_STORE_FILE=$RUNNER_TEMP/keys/old.jks"
-              echo "ROTATION_OLD_STORE_PASSWORD=$ROTATION_OLD_STORE_PASSWORD"
-              echo "ROTATION_OLD_KEY_ALIAS=${ROTATION_OLD_KEY_ALIAS:-release}"
-              echo "ROTATION_OLD_KEY_PASSWORD=${ROTATION_OLD_KEY_PASSWORD:-$ROTATION_OLD_STORE_PASSWORD}"
-            } >> local.properties
-          fi
+      - name: Release signing
+        uses: ./.github/actions/release-signing
+        with:
+          keystore-base64: ${{ secrets.KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.KEY_ALIAS }}
+          key-password: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Build release APK
+      - name: Build signed release APK
         run: ./gradlew assembleRelease --stacktrace
 
-      - name: Collect APK
-        id: apk
+      - name: Check signature and rename APK
         run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          "$apksigner" verify --print-certs "$apk"
           mkdir -p dist
-          APK="dist/ExpressiveKeyboard-${{ steps.version.outputs.version }}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$APK"
-          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-          ls -la dist
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          # the update checker prefers assets named ExpressiveKeyboard-*.apk and skips names containing "debug"
+          cp "$apk" "dist/ExpressiveKeyboard-${{ steps.version.outputs.version }}.apk"
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            # the release already exists (e.g. a re-run): replace the files
-            gh release upload "$TAG" dist/*.apk dist/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            FLAGS=()
-            [ "$PRERELEASE" = "true" ] && FLAGS+=(--prerelease) || FLAGS+=(--latest)
-            gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "Expressive Keyboard $VERSION" \
-              --generate-notes \
-              "${FLAGS[@]}"
-          fi
-
-      - name: Remove signing key
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/keys" local.properties
+          gh release create "$GITHUB_REF_NAME" dist/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest
