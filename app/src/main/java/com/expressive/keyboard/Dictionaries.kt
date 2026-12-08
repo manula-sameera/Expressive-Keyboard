@@ -518,20 +518,33 @@ object Dictionaries {
     fun read(context: Context, code: String): List<String>? = runCatching {
         val f = file(context, code)
         when {
+            bundled(context, code) -> {
+                dropDownloaded(context, code)
+                context.assets.open("dict/$code.txt").bufferedReader().use { it.readLines() }
+            }
             f.exists() && f.length() > 0 -> f.readLines()
-            bundled(context, code) -> context.assets.open("dict/$code.txt").bufferedReader().use { it.readLines() }
             else -> null
         }
     }.getOrNull()
 
-    /** Встроенные в приложение редкие слова языка (dict/<code>_more.txt) — только для ru и en. */
+    /**
+     * Словарь теперь встроен, а скачанный раньше остался: встроенный главнее. Скачанный сингальский (FrequencyWords)
+     * был без огласовок — с ним подсказок не было после первой же огласовки, — поэтому старые файлы удаляются.
+     */
+    private fun dropDownloaded(context: Context, code: String) {
+        file(context, code).delete()
+        moreFile(context, code).delete()
+        moreMarker(context, code).delete()
+    }
+
+    /** Встроенные в приложение редкие слова языка (dict/<code>_more.txt) — для ru, en и si. */
     fun moreMarker(context: Context, code: String) = File(File(context.applicationContext.filesDir, DIR), "${code}_more.$MORE_VERSION")
 
     fun moreFile(context: Context, code: String) = File(File(context.applicationContext.filesDir, DIR), "${code}_more.txt")
 
     fun readRare(context: Context, code: String): List<Pair<String, Int>>? = runCatching {
         val own = moreFile(context, code)
-        if (own.exists() && own.length() > 0) RareWords.parse(own.readLines())
+        if (!bundled(context, code) && own.exists() && own.length() > 0) RareWords.parse(own.readLines())
         else if (!bundled(context, code + "_more")) null
         else RareWords.parse(context.assets.open("dict/${code}_more.txt").bufferedReader().use { it.readLines() })
     }.getOrNull()

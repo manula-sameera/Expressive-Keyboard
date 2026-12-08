@@ -1218,9 +1218,9 @@ object WordPredictorEngine {
 
     private fun uKey(lang: KeyboardLanguage, w: String) = "${lang.id}:$w"
 
-    /** Буква, огласовка, полупробел или апостроф/дефис внутри слова. */
+    /** Буква, огласовка, полупробел, ZWJ (сингальские ්‍ය, ්‍ර) или апостроф/дефис внутри слова. */
     fun isWordChar(c: Char): Boolean {
-        if (c.isLetter() || c == '\'' || c == '-' || c == Languages.ZERO_WIDTH_NON_JOINER) return true
+        if (c.isLetter() || c == '\'' || c == '-' || c == Languages.ZERO_WIDTH_NON_JOINER || c == '\u200D') return true
         val t = Character.getType(c)
         return t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt()
     }
