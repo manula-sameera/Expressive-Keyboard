@@ -6,11 +6,13 @@
 
     <subtype
         android:imeSubtypeLocale="ru_RU"
+        android:languageTag="ru-RU"
         android:imeSubtypeMode="keyboard"
         android:label="@string/subtype_ru" />
 
     <subtype
         android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
         android:imeSubtypeMode="keyboard"
         android:label="@string/subtype_en" />
 

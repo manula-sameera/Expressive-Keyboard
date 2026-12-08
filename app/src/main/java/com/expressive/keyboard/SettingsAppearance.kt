@@ -609,7 +609,7 @@ internal fun KeysPage(settings: KeyboardSettings, onNavigate: (SettingsPage) -> 
             )
         }
         SliderItem(
-            icon = Icons.Rounded.KeyboardReturn, title = "Ширина клавиши ввода",
+            icon = Icons.AutoMirrored.Rounded.KeyboardReturn, title = "Ширина клавиши ввода",
             value = settings.enterWidth, range = 1f..1.8f,
             format = { "${(it * 100).roundToInt()}%" },
             onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("enter_width", v) } }

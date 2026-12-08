@@ -786,7 +786,7 @@ internal fun MyWordsPage(settings: KeyboardSettings) {
     }
 
     InfoCard(
-        Icons.Rounded.MenuBook,
+        Icons.AutoMirrored.Rounded.MenuBook,
         "Добавьте слова, которых не хватает в словаре языка: с ударениями и диакритикой (você, ação), имена, термины. " +
             "Они появятся в подсказках и не будут исправляться. Можно добавить сразу несколько — через пробел или запятую."
     )

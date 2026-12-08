@@ -155,7 +155,7 @@ abstract class RotationSignApk : DefaultTask() {
         }
         val key = ks.getKey(alias, keyPass.toCharArray()) as PrivateKey
         val certs = ks.getCertificateChain(alias).map { it as X509Certificate }
-        return com.android.apksig.ApkSigner.SignerConfig.Builder(name, key, certs).build()
+        return com.android.apksig.ApkSigner.SignerConfig.Builder(name, com.android.apksig.KeyConfig.Jca(key), certs).build()
     }
 
     @TaskAction
@@ -232,10 +232,8 @@ run {
     }
 }
 
-composeCompiler {
-    // меньше лишних перекомпозиций: лямбды и нестабильные параметры тоже пропускаются, если не изменились
-    enableStrongSkippingMode = true
-}
+// Strong skipping (меньше лишних перекомпозиций: лямбды и нестабильные параметры тоже пропускаются, если не
+// изменились) включён в компиляторе Compose по умолчанию с Kotlin 2.0.20 — отдельная настройка не нужна
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.06.00")

@@ -486,6 +486,11 @@ private const val OFFSCREEN_PX = 100_000
 @Composable
 internal fun EditBar(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette) {
     val tint = LocalSkin.current?.buttons?.text ?: palette.onFunc
+    // стрелки и «в конец» — нажатия клавиш влево, вправо и End, направление на экране, как у «в начало» (FirstPage):
+    // зеркальные AutoMirrored в интерфейсе справа налево показали бы стрелку не в ту сторону
+    @Suppress("DEPRECATION") val arrowLeft = Icons.Rounded.KeyboardArrowLeft
+    @Suppress("DEPRECATION") val arrowRight = Icons.Rounded.KeyboardArrowRight
+    @Suppress("DEPRECATION") val lastPage = Icons.Rounded.LastPage
     Row(
         Modifier.fillMaxWidth().height(40.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -494,15 +499,15 @@ internal fun EditBar(state: KeyboardState, actions: KeyboardActions, palette: Ke
         EditButton(Icons.Rounded.FirstPage, "home", tint, palette, actions)
         EditButton(Icons.Rounded.SelectAll, "select_all", tint, palette, actions)
         EditButton(Icons.Rounded.KeyboardArrowUp, "up", tint, palette, actions, repeat = true)
-        EditButton(Icons.Rounded.KeyboardArrowLeft, "left", tint, palette, actions, repeat = true)
+        EditButton(arrowLeft, "left", tint, palette, actions, repeat = true)
         EditButton(Icons.Rounded.TextFields, "select", tint, palette, actions, selected = state.selectMode)
-        EditButton(Icons.Rounded.KeyboardArrowRight, "right", tint, palette, actions, repeat = true)
+        EditButton(arrowRight, "right", tint, palette, actions, repeat = true)
         EditButton(Icons.Rounded.KeyboardArrowDown, "down", tint, palette, actions, repeat = true)
         EditButton(Icons.Rounded.ContentCut, "cut", tint, palette, actions)
         EditButton(Icons.Rounded.ContentCopy, "copy", tint, palette, actions)
         EditButton(Icons.Rounded.ContentPaste, "paste", tint, palette, actions)
         EditButton(Icons.AutoMirrored.Rounded.Backspace, "backspace", tint, palette, actions, repeat = true)
-        EditButton(Icons.Rounded.LastPage, "end", tint, palette, actions)
+        EditButton(lastPage, "end", tint, palette, actions)
     }
 }
 

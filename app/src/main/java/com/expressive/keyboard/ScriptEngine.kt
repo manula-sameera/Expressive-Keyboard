@@ -988,10 +988,10 @@ object ScriptHost {
     }
 
     private fun str(a: Array<Any?>, i: Int, def: String = ""): String =
-        a.getOrNull(i)?.takeIf { it !is Undefined && it != null }?.let { Rhino.toString(it) } ?: def
+        a.getOrNull(i)?.takeIf { it !is Undefined }?.let { Rhino.toString(it) } ?: def
 
     private fun num(a: Array<Any?>, i: Int, def: Double): Double =
-        a.getOrNull(i)?.takeIf { it !is Undefined && it != null }?.let { Rhino.toNumber(it) }?.takeIf { !it.isNaN() } ?: def
+        a.getOrNull(i)?.takeIf { it !is Undefined }?.let { Rhino.toNumber(it) }?.takeIf { !it.isNaN() } ?: def
 
     private fun opts(a: Array<Any?>, i: Int): Map<String, Any?> = (fromJs(a.getOrNull(i)) as? Map<*, *>)
         ?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()
@@ -1805,7 +1805,7 @@ object ScriptHost {
             conn.requestMethod = if (method in setOf("GET", "POST", "PUT", "DELETE", "PATCH")) method else "GET"
             conn.setRequestProperty("User-Agent", "ExpressiveKeyboard-Plugin")
             (o["headers"] as? Map<*, *>)?.forEach { (k, v) -> conn.setRequestProperty(k.toString(), v.toString()) }
-            val body = o["body"]?.let { if (it is Map<*, *> || it is List<*>) JSONObject.wrap(it).toString() else it.toString() }
+            val body = o["body"]?.let { if (it is Map<*, *> || it is List<*>) (JSONObject.wrap(it) ?: it).toString() else it.toString() }
             if (body != null && conn.requestMethod != "GET") {
                 conn.doOutput = true
                 if (conn.getRequestProperty("Content-Type") == null) conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")

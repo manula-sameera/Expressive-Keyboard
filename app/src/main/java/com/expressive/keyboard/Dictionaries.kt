@@ -896,7 +896,8 @@ object SystemSpell {
             runCatching { sentences(results) }
         }
 
-        private fun sentences(results: Array<out SentenceSuggestionsInfo>?) {
+        // элементы приходят из системы и на некоторых телефонах бывают null
+        private fun sentences(results: Array<out SentenceSuggestionsInfo?>?) {
             // пустой ответ — тоже ответ, иначе пробел ждал бы его до таймаута
             if (results.isNullOrEmpty()) return deliver(null)
             for (s in results) {

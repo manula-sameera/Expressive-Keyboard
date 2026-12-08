@@ -238,7 +238,7 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
         }
     }
     if (part == SettingsPage.GESTURES) SettingsSection("Enter") {
-        ToggleItem(Icons.Rounded.Send, "Отправка долгим нажатием Enter",
+        ToggleItem(Icons.AutoMirrored.Rounded.Send, "Отправка долгим нажатием Enter",
             "Если приложение поддерживает IME-действие отправки", settings.enterHoldSend
         ) { KeyboardPrefs.edit(context) { putBoolean("enter_hold_send", it) } }
         if (settings.enterHoldSend) SliderItem(
@@ -645,7 +645,7 @@ internal fun FeedbackPage(settings: KeyboardSettings) {
                     HapticsEngine.previewSound(context, settings.copy(soundStyle = id))
                 }
                 SliderItem(
-                    icon = Icons.Rounded.VolumeUp, title = "Громкость",
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp, title = "Громкость",
                     value = settings.soundVolume, range = 0.05f..1f,
                     format = { "${(it * 100).roundToInt()}%" },
                     onCommit = { v ->

@@ -32,6 +32,13 @@ object Subtypes {
     /** "ru-RU" → "ru_RU": так локаль записывается в подтипах. */
     private fun localeOf(lang: KeyboardLanguage) = lang.locale.replace('-', '_')
 
+    /**
+     * Локаль подтипа в виде «ru_RU». languageTag есть у всех наших подтипов (в method.xml и у созданных кодом);
+     * устаревший locale — только для подтипов, которые система сохранила от старых версий без него.
+     */
+    private fun localeOf(subtype: InputMethodSubtype): String =
+        subtype.languageTag.takeIf { it.isNotEmpty() }?.replace('-', '_') ?: @Suppress("DEPRECATION") subtype.locale.orEmpty()
+
     private fun build(lang: KeyboardLanguage): InputMethodSubtype {
         val b = InputMethodSubtype.InputMethodSubtypeBuilder()
             .setSubtypeLocale(localeOf(lang))
@@ -73,7 +80,7 @@ object Subtypes {
     private fun subtypeFor(context: Context, lang: KeyboardLanguage): InputMethodSubtype? {
         val all = ownInfo(context)?.let(::subtypes) ?: return null
         return all.firstOrNull { it.extraValue == EXTRA + lang.id }
-            ?: all.firstOrNull { it.locale == localeOf(lang) }
+            ?: all.firstOrNull { localeOf(it) == localeOf(lang) }
     }
 
     /** Язык подтипа из списка включённых; null — подтип не наш или язык выключен. */
@@ -84,7 +91,7 @@ object Subtypes {
             val id = extra.removePrefix(EXTRA)
             return enabled.firstOrNull { it.id == id }
         }
-        val locale = subtype.locale.orEmpty()
+        val locale = localeOf(subtype)
         if (locale.isEmpty()) return null
         // объявленный подтип: тот же язык, что сейчас, — не меняем (en_US подходит и к English, и к English UK)
         if (current.locale.replace('-', '_') == locale) return current
