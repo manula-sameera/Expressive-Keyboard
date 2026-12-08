@@ -2,12 +2,29 @@ import java.util.Properties
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
+import java.security.MessageDigest
+import java.io.ByteArrayOutputStream
+import java.time.LocalDateTime
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Скачиваемые наборы — подробно у задачи packAssets ниже.
+val emojiPackStyles = listOf("twemoji", "noto", "blob", "openmoji")
+/** Папки assets, целиком уходящие в наборы. */
+val packDirs = emojiPackStyles.map { "emoji/$it" }
+/** Отдельные файлы assets, уходящие в наборы (.txt сжимаются в XZ внутри архива). */
+val packFiles = listOf("dict/ru_bi.txt", "dict/ru_tri.txt", "dict/ru_more.txt")
+/** id набора → пути в assets (папки или файлы). */
+val packSpecs: Map<String, List<String>> =
+    emojiPackStyles.associate { "emoji-$it" to listOf("emoji/$it") } + mapOf("dict-ru" to packFiles)
+
 
 android {
     namespace = "com.expressive.keyboard"
@@ -116,6 +133,9 @@ android {
     androidResources {
         // большие словари попадают в APK сжатыми XZ (задача xzAssets ниже), исходные .txt — нет
         ignoreAssetsPatterns += xzAssetFiles().map { "!" + it.name }
+        // скачиваемые наборы (стили эмодзи, большой русский словарь) в APK не входят — см. packAssets
+        ignoreAssetsPatterns += packDirs.map { "!" + it.substringAfterLast('/') }
+        ignoreAssetsPatterns += packFiles.map { "!" + it.substringAfterLast('/') }
         // .xz уже сжат: в APK хранится как есть, без лишнего deflate и с быстрым чтением
         noCompress += "xz"
     }
@@ -156,7 +176,79 @@ fun xzAssetFiles(): List<File> {
     val root = file("src/main/assets")
     return listOf("dict", "ja", "zh").flatMap { dir ->
         File(root, dir).listFiles { f -> f.isFile && f.extension == "txt" && f.length() > 32 * 1024 }.orEmpty().toList()
-    }.sortedBy { it.path }
+    }.filter { it.relativeTo(root).invariantSeparatorsPath !in packFiles }.sortedBy { it.path }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Скачиваемые наборы. Стили эмодзи (по 3–4 МБ картинок) и большой русский словарь (пары, тройки, редкие
+// слова) не кладутся в APK: приложение скачивает их из релиза «packs» этого репозитория, когда они нужны
+// (Packs.kt). Имя архива содержит хэш содержимого, поэтому старые версии приложения продолжают находить
+// свои архивы; в APK лежит packs/manifest.json с именами, размерами и SHA-256 для проверки.
+// Workflow Release выкладывает build/packs/*.zip в релиз «packs».
+// ---------------------------------------------------------------------------------------------
+abstract class PackAssets : DefaultTask() {
+    @get:Input abstract val specs: MapProperty<String, List<String>>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val assetsRoot: DirectoryProperty
+    @get:OutputDirectory abstract val manifestDir: DirectoryProperty
+    @get:OutputDirectory abstract val zipDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val root = assetsRoot.get().asFile
+        val zips = zipDir.get().asFile.apply { deleteRecursively(); mkdirs() }
+        val manifest = File(manifestDir.get().asFile.apply { deleteRecursively() }, "packs/manifest.json")
+        manifest.parentFile.mkdirs()
+        val options = org.tukaani.xz.LZMA2Options(9).apply { dictSize = 2 shl 20 }
+        val entries = ArrayList<String>()
+        for ((id, paths) in specs.get().toSortedMap()) {
+            val files = paths.flatMap { p ->
+                val f = File(root, p)
+                if (f.isDirectory) f.walkTopDown().filter { it.isFile }.toList() else listOf(f)
+            }.sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+            val tmp = File(zips, "$id.tmp")
+            var unpacked = 0L
+            ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
+                for (f in files) {
+                    var name = f.relativeTo(root).invariantSeparatorsPath
+                    var bytes = f.readBytes()
+                    if (f.extension == "txt" && f.length() > 32 * 1024) {
+                        val bo = ByteArrayOutputStream()
+                        org.tukaani.xz.XZOutputStream(bo, options, org.tukaani.xz.XZ.CHECK_CRC32).use { it.write(bytes) }
+                        bytes = bo.toByteArray()
+                        name += ".xz"
+                    }
+                    unpacked += bytes.size
+                    // STORED с постоянной датой: архив одинаков при каждой сборке, и его хэш не меняется
+                    val e = ZipEntry(name).apply {
+                        method = ZipEntry.STORED
+                        size = bytes.size.toLong()
+                        compressedSize = bytes.size.toLong()
+                        crc = CRC32().also { it.update(bytes) }.value
+                        setTimeLocal(LocalDateTime.of(2020, 1, 1, 0, 0))
+                    }
+                    zip.putNextEntry(e)
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            val sha = MessageDigest.getInstance("SHA-256").digest(tmp.readBytes()).joinToString("") { "%02x".format(it) }
+            val name = "$id-${sha.take(12)}.zip"
+            val out = File(zips, name)
+            tmp.renameTo(out)
+            entries += """{"id":"$id","file":"$name","sha256":"$sha","size":${out.length()},"unpacked":$unpacked}"""
+            logger.lifecycle("pack $name: ${out.length() / 1024} KB")
+        }
+        manifest.writeText(entries.joinToString(",\n", "[\n", "\n]\n"))
+    }
+}
+
+val packAssets = tasks.register<PackAssets>("packAssets") {
+    specs.set(packSpecs)
+    sources.from(packSpecs.values.flatten().map { file("src/main/assets/$it") })
+    assetsRoot.set(layout.projectDirectory.dir("src/main/assets"))
+    manifestDir.set(layout.buildDirectory.dir("generated/packManifest"))
+    zipDir.set(layout.buildDirectory.dir("packs"))
 }
 
 abstract class XzAssets : DefaultTask() {
@@ -189,6 +281,7 @@ val xzAssets = tasks.register<XzAssets>("xzAssets") {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(xzAssets, XzAssets::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(packAssets, PackAssets::manifestDir)
     }
 }
 

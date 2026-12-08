@@ -406,7 +406,11 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
     val cellHeight = (settings.emojiSizeDp + 14f).dp
     val emojiFont = remember(settings.emojiFontVersion) { FontRepository.emoji(context, settings.emojiFontVersion) }
     val imageStyle = EmojiStyles.isImageStyle(style)
-    val categorized = remember(cats, style, context) {
+    val packs = Packs.version
+    // выбранный стиль ещё не скачан (например, после обновления, где картинки ушли из APK) — докачиваем,
+    // а пока эмодзи рисуются системным шрифтом
+    LaunchedEffect(style, packs) { if (imageStyle) Packs.ensure(context, Packs.emojiPack(style)) }
+    val categorized = remember(cats, style, context, packs) {
         cats.mapNotNull { category ->
             val emojis = category.items.filter {
                 it.system || (imageStyle && EmojiStyles.has(context, style, it.index)) || style == EmojiStyles.CUSTOM

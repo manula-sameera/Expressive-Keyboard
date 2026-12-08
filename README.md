@@ -77,6 +77,12 @@ It needs the repository secrets `KEYSTORE_BASE64` (`base64 -w0 release.jks`), `K
 and `KEY_PASSWORD`. Bump `versionCode`/`versionName` in `app/build.gradle.kts`, then push a matching tag:
 `git tag v11.4.0 && git push origin v11.4.0`. The **Build APK** workflow only uploads build artifacts.
 
+Emoji image styles and the large Russian dictionary (word pairs, triples, rare words) are not inside the APK.
+The build packs them into `app/build/packs/*.zip` (names contain a content hash), the Release workflow uploads
+them to a pre-release named `packs`, and the app downloads a pack when it is needed and checks its SHA-256.
+Theme fonts in `app/src/main/res/font` are subset with `tools/fonts/subset_fonts.sh`; run it again after
+replacing a font.
+
 To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 `app/src/main/java/com/expressive/keyboard/Common.kt`. Without a key, a built-in GIF set is used.
 

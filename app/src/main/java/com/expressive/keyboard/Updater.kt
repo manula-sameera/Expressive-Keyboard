@@ -43,7 +43,7 @@ data class UpdateInfo(val version: String, val notes: String, val apkUrl: String
     val digest: String = "")
 
 object Updater {
-    private const val REPO = "manula-sameera/Expressive-Keyboard"
+    internal const val REPO = "manula-sameera/Expressive-Keyboard"
     private const val PREF_AUTO = "auto_update_check"
 
     /** Найденное обновление (null — его нет или ещё не проверяли). */

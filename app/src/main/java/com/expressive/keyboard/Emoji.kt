@@ -359,7 +359,8 @@ object EmojiStyles {
     private fun index(context: Context, style: String): BitSet = have.getOrPut(style) {
         val bits = BitSet()
         runCatching {
-            val s = context.assets.open("emoji/$style/index.txt").bufferedReader().use { it.readText() }
+            // картинки стиля — скачиваемый набор (Packs); пока его нет, эмодзи рисуются системным шрифтом
+            val s = Packs.file(context, "emoji/$style/index.txt")?.readText() ?: return@runCatching
             for (i in s.indices) if (s[i] == '1') bits.set(i)
         }
         bits
@@ -372,12 +373,21 @@ object EmojiStyles {
     /** Лист — 4 МБ в памяти: когда клавиатура скрыта и системе не хватает памяти, листы освобождаются. */
     fun trimMemory() = sheets.evictAll()
 
+    /** Набор стиля установлен или удалён: перечитать, какие эмодзи в нём есть, и забыть его листы. */
+    fun forget(style: String) {
+        have.remove(style)
+        sheets.snapshot().keys.filter { it.startsWith("$style/") }.forEach { sheets.remove(it) }
+    }
+
+    /** Картинки стиля скачаны (или стиль не картиночный). */
+    fun isAvailable(context: Context, style: String) = !isImageStyle(style) || Packs.isInstalled(context, Packs.emojiPack(style))
+
     suspend fun sheet(context: Context, style: String, sheet: Int): ImageBitmap? {
         val key = "$style/$sheet"
         sheets.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             sheets.get(key) ?: runCatching {
-                context.assets.open("emoji/$key.webp").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                Packs.file(context, "emoji/$key.webp")?.inputStream()?.buffered()?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
             }.getOrNull()?.also { sheets.put(key, it) }
         }
     }
@@ -395,6 +405,8 @@ object EmojiStyles {
 fun EmojiGlyph(emoji: String, size: Dp, style: String, font: FontFamily?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val index = remember(emoji, EmojiCatalog.categories) { EmojiCatalog.indexOf(emoji) }
+    // после скачивания набора стиля картинки появляются без перезапуска
+    @Suppress("UNUSED_VARIABLE") val packs = Packs.version
     val image = EmojiStyles.isImageStyle(style) && EmojiStyles.has(context, style, index)
     if (image) {
         val sheetNo = index / 256

@@ -171,8 +171,9 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val enabled = Languages.enabled(settings)
-    val dictVersion = Dictionaries.version
+    val dictVersion = Dictionaries.version + Packs.version * 1000
     val status = Dictionaries.status
+    @Suppress("UNUSED_VARIABLE") val packProgress = Packs.progress
     var query by remember { mutableStateOf("") }
     var layoutFor by remember { mutableStateOf<String?>(null) }
     var showAll by remember { mutableStateOf(false) }
@@ -184,6 +185,14 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
 
     fun download(lang: KeyboardLanguage) {
         val code = lang.dict ?: return
+        if (code == "ru" && Dictionaries.bundled(context, code)) {
+            // основной словарь встроен; скачивается набор с парами, тройками и редкими словами
+            scope.launch {
+                Packs.install(context, Packs.RU_DICT)
+                    .onFailure { Toast.makeText(context, tr("Не удалось скачать словарь: {0}", it.message), Toast.LENGTH_LONG).show() }
+            }
+            return
+        }
         scope.launch {
             Dictionaries.download(context, code)
                 .onSuccess { Toast.makeText(context, tr("Словарь «{0}»: {1} слов", lang.displayTitle(), it), Toast.LENGTH_SHORT).show() }
@@ -283,6 +292,7 @@ private fun dictState(context: Context, lang: KeyboardLanguage, status: Map<Stri
     if (lang.composer == Composer.BANGLA_PHONETIC) return tr("Фонетический ввод: amar → আমার")
     val code = lang.dict ?: return tr("Без словаря — подсказки из ваших слов")
     status[code]?.let { return if (it == "загрузка…") tr("Словарь загружается…") else tr("Ошибка: {0}", it) }
+    if (code == "ru" && enabled && Dictionaries.bundled(context, code)) ruPackState(context)?.let { return it }
     return when {
         Dictionaries.bundled(context, code) -> tr("Словарь встроен")
         // в списке «Добавить язык» диск не трогаем: проверка файла для каждой из сотни строк тормозила прокрутку
@@ -293,11 +303,22 @@ private fun dictState(context: Context, lang: KeyboardLanguage, status: Map<Stri
     }
 }
 
+/** Русский: основной словарь в APK, а пары, тройки и редкие слова — скачиваемый набор. null — набор на месте. */
+private fun ruPackState(context: Context): String? {
+    val id = Packs.RU_DICT
+    val pack = Packs.pack(context, id) ?: return null
+    Packs.progress[id]?.let { return tr("Словарь встроен · подсказки следующих слов: загрузка {0}%", (it * 100).toInt()) }
+    Packs.errors[id]?.let { return tr("Ошибка: {0}", it) }
+    if (Packs.isInstalled(context, id)) return null
+    return tr("Словарь встроен · нажмите, чтобы скачать подсказки следующих слов ({0})", Packs.sizeLabel(pack.size))
+}
+
 @Composable
 private fun LanguageRow(lang: KeyboardLanguage, state: String, trailing: @Composable RowScope.() -> Unit, onDict: (() -> Unit)?) {
     val cs = MaterialTheme.colorScheme
     val error = state.startsWith(tr("Ошибка: {0}", ""))
-    val canDownload = onDict != null && (state == tr("Словарь не скачан — нажмите, чтобы скачать") || error)
+    val canDownload = onDict != null && (state == tr("Словарь не скачан — нажмите, чтобы скачать") || error ||
+        state.startsWith(tr("Словарь встроен · нажмите")))
     GroupItem(onClick = if (canDownload) onDict else null) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
@@ -626,7 +647,13 @@ internal fun EmojiStylePicker(settings: KeyboardSettings, onCustom: () -> Unit) 
                     .background(if (sel) cs.primaryContainer else cs.surfaceContainerHigh)
                     .clickable {
                         if (id == EmojiStyles.CUSTOM && settings.emojiFontVersion == 0L) onCustom()
-                        else KeyboardPrefs.edit(context) { putString("emoji_style", id) }
+                        else {
+                            KeyboardPrefs.edit(context) { putString("emoji_style", id) }
+                            // картинки стиля скачиваются при выборе (их нет в APK)
+                            if (EmojiStyles.isImageStyle(id)) Packs.ensure(context, Packs.emojiPack(id)) { r ->
+                                r.onFailure { Toast.makeText(context, tr("Не удалось скачать: {0}", it.message), Toast.LENGTH_LONG).show() }
+                            }
+                        }
                     }
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -638,6 +665,18 @@ internal fun EmojiStylePicker(settings: KeyboardSettings, onCustom: () -> Unit) 
                     title, style = MaterialTheme.typography.labelLarge, color = if (sel) cs.onPrimaryContainer else cs.onSurface,
                     maxLines = 2, minLines = 2
                 )
+                if (EmojiStyles.isImageStyle(id)) {
+                    val packId = Packs.emojiPack(id)
+                    @Suppress("UNUSED_VARIABLE") val packs = Packs.version
+                    val p = Packs.progress[packId]
+                    val note = when {
+                        p != null -> tr("Загрузка {0}%", (p * 100).toInt())
+                        Packs.errors[packId] != null -> tr("Ошибка — нажмите ещё раз")
+                        Packs.isInstalled(context, packId) -> tr("Скачано")
+                        else -> Packs.pack(context, packId)?.let { tr("Скачать · {0}", Packs.sizeLabel(it.size)) } ?: ""
+                    }
+                    Text(note, style = MaterialTheme.typography.labelSmall, color = if (sel) cs.onPrimaryContainer else cs.onSurfaceVariant, maxLines = 1)
+                }
             }
         }
     }

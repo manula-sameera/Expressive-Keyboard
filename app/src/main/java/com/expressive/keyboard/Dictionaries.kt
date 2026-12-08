@@ -338,6 +338,10 @@ class RareWords private constructor(
 object AssetText {
     fun open(context: Context, path: String): java.io.BufferedReader {
         val am = context.assets
+        // скачанный набор (Packs) главнее того, что в APK
+        Packs.file(context, "$path.xz")?.let { f ->
+            return java.io.BufferedReader(java.io.InputStreamReader(org.tukaani.xz.XZInputStream(f.inputStream().buffered(1 shl 16)), Charsets.UTF_8), 1 shl 16)
+        }
         val input = try {
             org.tukaani.xz.XZInputStream(am.open("$path.xz", android.content.res.AssetManager.ACCESS_STREAMING).buffered(1 shl 16))
         } catch (e: java.io.FileNotFoundException) {
@@ -639,7 +643,15 @@ object Dictionaries {
 
     fun bundled(context: Context, code: String): Boolean {
         val list = bundledList ?: runCatching { context.assets.list("dict")?.toSet() }.getOrNull().orEmpty().also { bundledList = it }
-        return "$code.txt" in list || "$code.txt.xz" in list
+        return "$code.txt" in list || "$code.txt.xz" in list || Packs.file(context, "dict/$code.txt.xz") != null
+    }
+
+    fun forgetBundled() { bundledList = null }
+
+    /** Метка для кэшей: меняется с обновлением приложения и с установкой набора, где лежит файл. */
+    private fun dataStamp(context: Context, name: String): Long {
+        val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        return maxOf(app, Packs.file(context, "dict/$name.txt.xz")?.lastModified() ?: 0L)
     }
 
     fun file(context: Context, code: String) = File(File(context.applicationContext.filesDir, DIR), "$code.txt")
@@ -684,7 +696,7 @@ object Dictionaries {
     fun loadRare(context: Context, code: String, firstRank: Int): RareWords? {
         val own = moreFile(context, code)
         val stamp = if (own.exists() && own.length() > 0) own.lastModified()
-            else runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+            else dataStamp(context, code + "_more")
         val dir = java.io.File(context.cacheDir, "dict").apply { mkdirs() }
         val cache = java.io.File(dir, "$code-$stamp.bin")
         RareWords.load(cache, firstRank)?.let { return it }
@@ -708,7 +720,7 @@ object Dictionaries {
     /** Пары и тройки разбираются из текста один раз на версию приложения, дальше читаются из двоичного кэша. */
     private fun cachedModel(context: Context, name: String, build: () -> BigramModel): BigramModel? = runCatching {
         if (!bundled(context, name)) return null
-        val stamp = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        val stamp = dataStamp(context, name)
         val dir = File(context.cacheDir, "dict")
         val cache = File(dir, "$name-$stamp.bin")
         BigramModel.load(cache)?.let { return it }
@@ -812,6 +824,8 @@ object Dictionaries {
     /** Один раз за запуск: если словаря языка нет — скачать в фоне. */
     fun ensureAsync(context: Context, lang: KeyboardLanguage) {
         val code = lang.dict ?: return
+        // большой русский словарь (пары, тройки, редкие слова) — отдельный скачиваемый набор
+        if (code == "ru" && KeyboardPrefs.current(context).dictAutoDownload) Packs.ensure(context, Packs.RU_DICT)
         if (!tried.add(code)) return
         // словарь, скачанный раньше (50 000 слов без редких форм), обновляем до большого — один раз
         val old = !bundled(context, code) && file(context, code).let { it.exists() && it.length() > 0 } && !moreMarker(context, code).exists()

@@ -3,6 +3,17 @@ package com.expressive.keyboard
 // Дополнительные английские и испанские строки. tr() смотрит сюда раньше основных таблиц.
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
+    // скачиваемые наборы (Packs.kt)
+    "Набор не найден" to "Pack not found",
+    "Файл повреждён" to "The file is damaged",
+    "{0} МБ" to "{0} MB",
+    "Не удалось скачать: {0}" to "Download failed: {0}",
+    "Загрузка {0}%" to "Downloading {0}%",
+    "Ошибка — нажмите ещё раз" to "Failed — tap to retry",
+    "Скачано" to "Downloaded",
+    "Скачать · {0}" to "Download · {0}",
+    "Словарь встроен · подсказки следующих слов: загрузка {0}%" to "Dictionary built in · next-word suggestions: downloading {0}%",
+    "Словарь встроен · нажмите, чтобы скачать подсказки следующих слов ({0})" to "Dictionary built in · tap to download next-word suggestions ({0})",
     "Первый символ вводится при удержании без сдвига." to "Hold without sliding to enter the first symbol.",
     "Цвета" to "Colors",
     "Палитра Material You и цвета клавиш" to "Material You palette and key colors",
@@ -171,6 +182,17 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
+    // скачиваемые наборы (Packs.kt)
+    "Набор не найден" to "Paquete no encontrado",
+    "Файл повреждён" to "El archivo está dañado",
+    "{0} МБ" to "{0} MB",
+    "Не удалось скачать: {0}" to "No se pudo descargar: {0}",
+    "Загрузка {0}%" to "Descargando {0}%",
+    "Ошибка — нажмите ещё раз" to "Error — toca para reintentar",
+    "Скачано" to "Descargado",
+    "Скачать · {0}" to "Descargar · {0}",
+    "Словарь встроен · подсказки следующих слов: загрузка {0}%" to "Diccionario integrado · sugerencias de la siguiente palabra: descargando {0}%",
+    "Словарь встроен · нажмите, чтобы скачать подсказки следующих слов ({0})" to "Diccionario integrado · toca para descargar sugerencias de la siguiente palabra ({0})",
     "Первый символ вводится при удержании без сдвига." to "Mantén pulsado sin deslizar para escribir el primer símbolo.",
     "Цвета" to "Colores",
     "Палитра Material You и цвета клавиш" to "Paleta de Material You y colores de las teclas",
