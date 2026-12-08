@@ -55,6 +55,25 @@ class SinhalaPredictionTest {
     }
 
     @Test
+    fun emptyBarShowsCommonWordsWithVowelSigns() {
+        install()
+        // с пустым словом — самые частые слова языка; «මේ» (с огласовкой) раньше отсеивался
+        val chips = requireNotNull(WordPredictorEngine.predict("", "", null, si, false)).chips.map { it.commitWord }
+        assertTrue(chips.toString(), "මේ" in chips)
+        WordPredictorEngine.clearUserData()
+    }
+
+    @Test
+    fun learnedNextWordAcrossLanguages() {
+        install()
+        // «morning» набрано по-английски, «සුදූ» — уже на сингальском: связка запоминается у сингальского
+        repeat(2) { WordPredictorEngine.learn(si, "morning", "සුදූ") }
+        val chips = requireNotNull(WordPredictorEngine.predict("", "morning", null, si, false)).chips.map { it.commitWord }
+        assertTrue(chips.toString(), "සුදූ" in chips)
+        WordPredictorEngine.clearUserData()
+    }
+
+    @Test
     fun zwjWordsCanBeLearned() {
         assertTrue(WordPredictorEngine.isWordChar('‍'))
         assertEquals(true, "ක්‍රම".all(WordPredictorEngine::isWordChar))

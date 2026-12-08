@@ -2429,7 +2429,10 @@ object WordPredictorEngine {
                 var i = 0
                 while (set.size < 3 && i < min(top.size, 60)) {
                     val w = top[i++]
-                    if (w != prev && w.isNotBlank() && w.all { it.isLetter() } && !(skipMine && d.mine.containsKey(w))) set.add(w)
+                    // огласовки — часть слова: раньше «මේ», «ඇති» (и любое слово хинди или тамильского с огласовкой) отсеивались
+                    if (w != prev && w.isNotBlank() && w.all(::isWordChar) && w.any { it.isLetter() } &&
+                        !(skipMine && d.mine.containsKey(w))
+                    ) set.add(w)
                 }
             }
         }
