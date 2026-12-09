@@ -257,6 +257,8 @@ interface KeyboardActions {
     /** Вставить запись буфера: текст или картинку. */
     fun commitClip(entry: String) {}
     fun pasteClipOffer() {}
+    /** Вставить часть предложенной записи: код, ссылку, почту или телефон из длинного текста. */
+    fun pasteClipPart(text: String) {}
     fun dismissClipOffer() {}
     /** Удержание кнопки языка, если в настройках выбрано не «список языков». */
     fun globeHold() {}
@@ -338,6 +340,7 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun pickCandidate(index: Int) = guard { a.pickCandidate(index) }
     override fun commitClip(entry: String) = guard { a.commitClip(entry) }
     override fun pasteClipOffer() = guard { a.pasteClipOffer() }
+    override fun pasteClipPart(text: String) = guard { a.pasteClipPart(text) }
     override fun dismissClipOffer() = guard { a.dismissClipOffer() }
     override fun globeHold() = guard { a.globeHold() }
     override fun switchLanguage() = guard { a.switchLanguage() }

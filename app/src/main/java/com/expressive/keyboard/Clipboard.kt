@@ -301,3 +301,50 @@ internal fun ClipThumb(entry: String, modifier: Modifier, placeholder: Color, ma
     if (bmp != null) Image(bmp, null, modifier, contentScale = ContentScale.Crop)
     else Box(modifier.background(placeholder))
 }
+
+/**
+ * What a copied text is: a one-time code, a link, an email or a phone number. The paste offer then shows
+ * the right icon and, when the text is longer ("Your code is 482913. Do not share it"), a chip that pastes
+ * only that part. Runs once per copy, on at most [LIMIT] characters: never on a keypress.
+ */
+object ClipDetect {
+    enum class Kind { CODE, LINK, EMAIL, PHONE }
+
+    /** [value] is the part to paste; [whole] — it is the entire copied text. */
+    data class Found(val kind: Kind, val value: String, val whole: Boolean)
+
+    private const val LIMIT = 1000
+
+    private val CODE_WORDS = Regex(
+        "(?iu)\\b(code|otp|pin|passcode|password|verification|verify|one[- ]time|2fa|tac)\\b|" +
+            "код|пароль|පින්|කේතය|රහස් අංකය|OTP"
+    )
+    // 4–8 digits, maybe split once by a space or dash (123 456, 123-456); not part of a longer number
+    private val CODE = Regex("(?<![\\d.,/:+])(\\d{3,4}[ -]\\d{3,4}|\\d{4,8})(?![\\d.,/:]\\d)(?![\\d%])")
+    private val LINK = Regex("(?i)\\b(?:https?://|www\\.)[^\\s<>\"']+[^\\s<>\"'.,;:!?)\\]}]")
+    private val EMAIL = Regex("(?i)\\b[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}\\b")
+    private val PHONE = Regex("(?<![\\w+(])\\+?\\(?\\d[\\d ()-]{5,}\\d(?![\\w])")
+
+    fun detect(raw: String): Found? {
+        val text = raw.trim()
+        if (text.isEmpty() || ClipImages.isImage(raw)) return null
+        val t = if (text.length > LIMIT) text.take(LIMIT) else text
+        EMAIL.find(t)?.let { m -> return Found(Kind.EMAIL, m.value, m.value == text) }
+        LINK.find(t)?.let { m -> return Found(Kind.LINK, m.value, m.value == text) }
+        code(t, text)?.let { return it }
+        PHONE.findAll(t).firstOrNull { m -> m.value.count(Char::isDigit) in 7..15 }?.let { m ->
+            val v = m.value.trim()
+            return Found(Kind.PHONE, v, v == text)
+        }
+        return null
+    }
+
+    private fun code(t: String, text: String): Found? {
+        // the whole text is just a code: 482913, 482 913, 482-913
+        if (text.length <= 9 && CODE.matchEntire(text) != null) return Found(Kind.CODE, text.filter(Char::isDigit), true)
+        // a message with a code: only when it says so, otherwise "Meet at 1930" or a price would pass
+        if (!CODE_WORDS.containsMatchIn(t)) return null
+        val m = CODE.find(t) ?: return null
+        return Found(Kind.CODE, m.value.filter(Char::isDigit), false)
+    }
+}

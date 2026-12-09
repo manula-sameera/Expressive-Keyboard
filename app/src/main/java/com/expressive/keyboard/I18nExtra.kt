@@ -178,7 +178,18 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Подсказки эмодзи и новые раскладки" to "Emoji suggestions & new layouts",
     "Подсказки подходящих эмодзи по набранному слову, фонетический бенгальский (Avro), урду (Индия), исправление RTL-символов в персидском и точнее свайп-набор." to "Word-based emoji suggestions, Bangla Phonetic (Avro), Urdu (India), Persian RTL symbol fixes and more responsive glide typing.",
     "Исправлено красное подчёркивание слов" to "Fixed red spellcheck underlines",
-    "Расширены подтипы ввода и языковые теги для системной проверки правописания, чтобы слова на выбранном языке не помечались ошибочными." to "Expanded IME language subtypes and BCP-47 tags so Android's system spellchecker matches the active keyboard language."
+    "Расширены подтипы ввода и языковые теги для системной проверки правописания, чтобы слова на выбранном языке не помечались ошибочными." to "Expanded IME language subtypes and BCP-47 tags so Android's system spellchecker matches the active keyboard language.",
+    // свои сокращения
+    "Сокращения" to "Shortcuts",
+    "Сокращения: {0}" to "Shortcuts: {0}",
+    "Добавить сокращение" to "Add shortcut",
+    "Наберите сокращение — в середине строки подсказок появится полный текст. Можно {date}, {time}, {clipboard}" to "Type the shortcut and the full text appears in the middle of the suggestion bar. You can use {date}, {time}, {clipboard}",
+    "Можно сохранить не больше {0} сокращений" to "You can save up to {0} shortcuts",
+    "Сокращение — одно слово без пробелов" to "A shortcut is one word without spaces",
+    "Новое сокращение" to "New shortcut",
+    "Сокращение" to "Shortcut",
+    "Полный текст" to "Full text",
+    "Уже еду!" to "On my way!"
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
@@ -337,5 +348,15 @@ internal val ES_EXTRA: Map<String, String> = hashMapOf(
     "Подсказки эмодзи и новые раскладки" to "Sugerencias de emojis y nuevos teclados",
     "Подсказки подходящих эмодзи по набранному слову, фонетический бенгальский (Avro), урду (Индия), исправление RTL-символов в персидском и точнее свайп-набор." to "Sugerencias de emojis por palabra, bengalí fonético (Avro), urdu (India), correcciones RTL en persa y mejor escritura por deslizamiento.",
     "Исправлено красное подчёркивание слов" to "Corregido el subrayado rojo",
-    "Расширены подтипы ввода и языковые теги для системной проверки правописания, чтобы слова на выбранном языке не помечались ошибочными." to "Subtipos de entrada y etiquetas de idioma mejorados para que el corrector del sistema coincida con el idioma activo."
+    "Расширены подтипы ввода и языковые теги для системной проверки правописания, чтобы слова на выбранном языке не помечались ошибочными." to "Subtipos de entrada y etiquetas de idioma mejorados para que el corrector del sistema coincida con el idioma activo.",
+    "Сокращения" to "Atajos",
+    "Сокращения: {0}" to "Atajos: {0}",
+    "Добавить сокращение" to "Añadir atajo",
+    "Наберите сокращение — в середине строки подсказок появится полный текст. Можно {date}, {time}, {clipboard}" to "Escribe el atajo y el texto completo aparece en el centro de la barra de sugerencias. Puedes usar {date}, {time}, {clipboard}",
+    "Можно сохранить не больше {0} сокращений" to "Puedes guardar hasta {0} atajos",
+    "Сокращение — одно слово без пробелов" to "Un atajo es una sola palabra sin espacios",
+    "Новое сокращение" to "Nuevo atajo",
+    "Сокращение" to "Atajo",
+    "Полный текст" to "Texto completo",
+    "Уже еду!" to "¡Ya voy!"
 )

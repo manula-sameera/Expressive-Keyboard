@@ -246,7 +246,15 @@ object EmojiCatalog {
         "музыка" to "🎵", "песня" to "🎶", "машина" to "🚗", "авто" to "🚗", "самолет" to "✈️", "самолёт" to "✈️", "ракета" to "🚀",
         "дом" to "🏠", "домой" to "🏠", "работа" to "💼", "деньги" to "💸", "алмаз" to "💎", "корона" to "👑", "король" to "👑",
         "телефон" to "📱", "комп" to "💻", "ноут" to "💻", "фото" to "📸", "кино" to "🎬", "фильм" to "🎬", "игра" to "🎮", "книга" to "📖",
-        "время" to "⏰", "часы" to "🕒", "идея" to "💡", "замок" to "🔒", "ключ" to "🔑", "футбол" to "⚽", "кубок" to "🏆", "готово" to "✅"
+        "время" to "⏰", "часы" to "🕒", "идея" to "💡", "замок" to "🔒", "ключ" to "🔑", "футбол" to "⚽", "кубок" to "🏆", "готово" to "✅",
+        // Sinhala: everyday chat words that CLDR keywords do not cover
+        "ආදරෙයි" to "❤️", "ආදරය" to "❤️", "හිනා" to "😂", "හිනාව" to "😂", "සතුටුයි" to "😊", "සතුට" to "😊",
+        "දුකයි" to "😢", "දුක" to "😢", "අඬනවා" to "😭", "තරහයි" to "😠", "තරහ" to "😠",
+        "ස්තූතියි" to "🙏", "ස්තුතියි" to "🙏", "ආයුබෝවන්" to "🙏", "හරි" to "👌", "ඔව්" to "👍",
+        "උපන්දිනය" to "🎂", "උපන්දිනයක්" to "🎂", "කේක්" to "🍰", "තෑග්ග" to "🎁",
+        "බත්" to "🍚", "කෑම" to "🍽️", "තේ" to "🍵", "කෝපි" to "☕", "වතුර" to "💧",
+        "පූසා" to "🐱", "බල්ලා" to "🐶", "අලියා" to "🐘", "ඉර" to "☀️", "හඳ" to "🌙", "වැස්ස" to "🌧️", "මල" to "🌸", "මල්" to "💐",
+        "ගෙදර" to "🏠", "සල්ලි" to "💸", "පොත" to "📖", "සින්දුව" to "🎶", "ක්‍රිකට්" to "🏏", "ලංකාව" to "🇱🇰", "ගිනි" to "🔥"
     )
 
     private fun buildWordIndex(flat: List<EmojiItem>): Map<String, String> {
@@ -259,6 +267,12 @@ object EmojiCatalog {
                 if (w.length >= 3 && ' ' !in w && w !in STOP_WORDS) map.putIfAbsent(w, it.emoji)
             }
         }
+        // Sinhala keywords (CLDR) have no curated stop list: a word shared by many emoji
+        // (මුහුණ "face", ඊතලය "arrow", ලකුණ "sign") says nothing about any one of them
+        val sinhalaCount = HashMap<String, Int>(4096)
+        for (it in flat) {
+            for (tok in it.haystack.split(' ').toSet()) if (isSinhalaWord(tok)) sinhalaCount[tok] = (sinhalaCount[tok] ?: 0) + 1
+        }
         // затем отдельные ключевые слова
         for (it in flat) {
             if (!it.system) continue
@@ -266,18 +280,27 @@ object EmojiCatalog {
                 val w = tok.replace('ё', 'е')
                 if (w.length >= 3 && w !in STOP_WORDS && w.all { c -> c.isLetter() }) {
                     map.putIfAbsent(w, it.emoji)
+                } else if (w.length >= 2 && isSinhalaWord(w) && (sinhalaCount[w] ?: 0) <= SINHALA_MAX_SHARED) {
+                    map.putIfAbsent(w, it.emoji)
                 }
             }
         }
         return map
     }
 
+    private const val SINHALA_MAX_SHARED = 8
+
+    /** A Sinhala word: letters with vowel signs, virama and ZWJ (ශ්‍රී), which isLetter() rejects. */
+    internal fun isSinhalaWord(w: String): Boolean =
+        w.isNotEmpty() && w.any { it in '\u0D80'..'\u0DFF' } &&
+            w.all { it in '\u0D80'..'\u0DFF' || it == '\u200D' || it == '\u200C' }
+
     /** Подходящий эмодзи для набранного слова (как на клавиатуре Apple). */
     fun suggestForWord(rawWord: String): String? {
         val w = rawWord.trim().lowercase().replace('ё', 'е')
         if (w.length < 2) return null
         CURATED_EMOJI_WORDS[w]?.let { return it }
-        if (w.length < 3) return null
+        if (w.length < 3 && !isSinhalaWord(w)) return null
         return wordIndex[w]
     }
 
@@ -307,7 +330,7 @@ object EmojiCatalog {
         return out
     }
 
-    /** Поиск по названиям и ключевым словам на английском и русском: «кот», «heart», «смех». */
+    /** Поиск по названиям и ключевым словам на английском, русском и сингальском: «кот», «heart», «පූසා». */
     fun search(query: String, limit: Int = 120): List<EmojiItem> {
         val tokens = words(query.trim().lowercase())
         val list = allItems

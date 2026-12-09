@@ -866,6 +866,7 @@ internal fun MyWordsPage(settings: KeyboardSettings) {
             }
         }
     }
+    TextShortcutsSection()
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
@@ -889,4 +890,85 @@ internal fun MyWordsPage(settings: KeyboardSettings) {
             Toast.makeText(context, if (n > 0) tr("Добавлено слов: {0}", n) else tr("Нечего добавлять"), Toast.LENGTH_SHORT).show()
         }
     }
+}
+
+
+/** Свои сокращения: набрали «омв» — главная подсказка предлагает «On my way!». */
+@Composable
+private fun TextShortcutsSection() {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var list by remember { mutableStateOf(TextShortcuts.list(context)) }
+    // null — диалог закрыт; пустой триггер — новое сокращение
+    var editing by remember { mutableStateOf<TextShortcuts.Shortcut?>(null) }
+    SettingsSection(tr("Сокращения: {0}", list.size)) {
+        ActionItem(
+            Icons.Rounded.Bolt, "Добавить сокращение",
+            "Наберите сокращение — в середине строки подсказок появится полный текст. Можно {date}, {time}, {clipboard}",
+            onClick = { editing = TextShortcuts.Shortcut("", "") }
+        )
+        list.forEach { sc ->
+            GroupItem(onClick = { editing = sc }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(sc.trigger, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            sc.text.replace('\n', ' '), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = {
+                        TextShortcuts.remove(context, sc.trigger)
+                        list = TextShortcuts.list(context)
+                    }) { Icon(Icons.Rounded.Close, tr("Удалить")) }
+                }
+            }
+        }
+    }
+    editing?.let { sc ->
+        TextShortcutDialog(sc, onDismiss = { editing = null }) { trigger, text ->
+            val ok = TextShortcuts.put(context, trigger, text, replacing = sc.trigger.ifEmpty { null })
+            if (ok) {
+                editing = null
+                list = TextShortcuts.list(context)
+            } else {
+                Toast.makeText(
+                    context,
+                    if (list.size >= TextShortcuts.MAX) tr("Можно сохранить не больше {0} сокращений", TextShortcuts.MAX)
+                    else tr("Сокращение — одно слово без пробелов"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextShortcutDialog(initial: TextShortcuts.Shortcut, onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+    var trigger by remember { mutableStateOf(initial.trigger) }
+    var text by remember { mutableStateOf(initial.text) }
+    val valid = TextShortcuts.isValidTrigger(TextShortcuts.normalizeTrigger(trigger)) && text.isNotEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr(if (initial.trigger.isEmpty()) "Новое сокращение" else "Сокращение")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = trigger, onValueChange = { trigger = it.take(TextShortcuts.MAX_TRIGGER) }, singleLine = true,
+                    label = { Text(tr("Сокращение")) }, placeholder = { Text("omw") },
+                    shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it.take(2000) }, minLines = 2, maxLines = 6,
+                    label = { Text(tr("Полный текст")) }, placeholder = { Text(tr("Уже еду!")) },
+                    shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onDone(trigger, text) }, enabled = valid) { Text(tr("Сохранить")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Отмена")) } }
+    )
 }

@@ -154,6 +154,7 @@ object SettingsSearch {
         add(SettingsPage.LANGUAGES, "Китайский (пиньинь)", "китайский pinyin zh", target = "Добавить язык")
         add(SettingsPage.LANGUAGES, "Японский (ромадзи → кана)", "японский romaji kana ja", target = "Добавить язык")
         add(SettingsPage.MY_WORDS, "Мой словарь", "свои слова добавить слово диакритика загрузить словарь my words", target = "")
+        add(SettingsPage.MY_WORDS, "Сокращения", "сокращение текст замена шаблон shortcut text expansion omw snippet කෙටි", target = "Добавить сокращение")
 
         // Ввод и ИИ
         add(SettingsPage.TYPING, "Ввод и Т9", "печать автоисправление подсказки ии typing autocorrect", target = "")

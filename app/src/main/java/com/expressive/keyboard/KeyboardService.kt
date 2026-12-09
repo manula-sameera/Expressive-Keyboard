@@ -1350,7 +1350,10 @@ class ComposeKeyboardService : InputMethodService(),
             delay(24L)
             val touches = touchesOf(word)
             val shortcutKey = word.lowercase()
-            val shortcut = if (word.isNotEmpty()) PluginRepository.shortcuts[shortcutKey] else null
+            // свои сокращения пользователя важнее сокращений плагинов
+            val shortcut = if (word.isNotEmpty()) {
+                TextShortcuts.lookup(this@ComposeKeyboardService, word) ?: PluginRepository.shortcuts[shortcutKey]
+            } else null
             val personalShortcut = if (word.isNotEmpty() && shortcut == null) WordPredictorEngine.personalShortcuts[shortcutKey] else null
             val prev2 = if (flags.isPassword) "" else wordBeforePrevious(prev)
             val extra = if (ScriptHost.has("suggest")) ScriptHost.suggestions(word, prev) else emptyList()
@@ -1364,7 +1367,7 @@ class ComposeKeyboardService : InputMethodService(),
                 extra.getOrNull(1)?.let { chips[2] = SuggestionChipModel(it, it, isKeepExact = true) }
             }
             if (shortcut != null) {
-                // сокращение плагина показываем главной подсказкой
+                // своё сокращение или сокращение плагина показываем главной подсказкой
                 val expanded = PluginTemplates.expand(shortcut, clipboard = firstTextClip())
                 chips[1] = SuggestionChipModel("→ " + expanded.replace('\n', ' ').take(24), expanded, isPrimary = true, isKeepExact = true)
             } else if (personalShortcut != null) {
@@ -3049,6 +3052,13 @@ class ComposeKeyboardService : InputMethodService(),
         if (kb.clipOfferSecret) {
             if (commitEditorText(entry)) clearClipOffer()
         } else if (settings.clipboardHistory && !flags.isPassword && !settings.incognito) commitClip(entry)
+    }
+
+    override fun pasteClipPart(text: String) {
+        if (kb.clipOffer == null || kb.clipOfferSecret || text.isEmpty()) return
+        if (!settings.clipboardHistory || flags.isPassword || settings.incognito) return
+        // без пробела после: коды вводят в поля, где он лишний
+        if (commitEditorText(text)) clearClipOffer()
     }
 
     private fun commitPastedText(text: String): Boolean {

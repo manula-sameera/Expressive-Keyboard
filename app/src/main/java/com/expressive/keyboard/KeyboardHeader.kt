@@ -593,6 +593,15 @@ private fun RowScope.EditButton(
 @Composable
 internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: KeyPalette, font: FontFamily, secret: Boolean = false) {
     val image = !secret && ClipImages.isImage(entry)
+    // код, ссылка, почта или телефон: считается один раз на запись, не на каждую перерисовку
+    val found = remember(entry, secret) { if (secret || image) null else ClipDetect.detect(entry) }
+    val kindIcon = when (found?.kind) {
+        ClipDetect.Kind.CODE -> Icons.Rounded.Pin
+        ClipDetect.Kind.LINK -> Icons.Rounded.Link
+        ClipDetect.Kind.EMAIL -> Icons.Rounded.AlternateEmail
+        ClipDetect.Kind.PHONE -> Icons.Rounded.Phone
+        null -> Icons.Rounded.ContentPaste
+    }
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp)).background(palette.accentSoft)
@@ -604,7 +613,7 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
                 ClipThumb(entry, Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)), palette.func, maxPx = 96)
             } else {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.ContentPaste, null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+                    Icon(kindIcon, null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
                 }
             }
             Text(
@@ -612,6 +621,22 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
                 color = palette.onAccentSoft, fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
             )
+        }
+        // в длинном тексте нашёлся код, ссылка, почта или телефон — вставить только его
+        if (found != null && !found.whole) {
+            Spacer(Modifier.width(6.dp))
+            Row(
+                Modifier.widthIn(max = 150.dp).height(38.dp).clip(RoundedCornerShape(19.dp)).background(palette.accent)
+                    .clickable { actions.pasteClipPart(found.value) }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(kindIcon, null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+                Text(
+                    found.value, color = palette.onAccent, fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Spacer(Modifier.width(6.dp))
         Box(
