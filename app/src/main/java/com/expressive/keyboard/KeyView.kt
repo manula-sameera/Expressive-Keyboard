@@ -986,15 +986,8 @@ internal fun KeyView(
         }
         // «Толщина букв» из настроек действует во всех темах
         val w = weight
-        // буквы, которых нет в точечном/пиксельном шрифте темы (сингальские и т. п.), рисуем той же сеткой точек
-        val shown = when {
-            key.type == KeyType.SPACE -> label
-            key.type !in NON_TEXT_KEYS -> if (custom != null && !upper) custom else if (custom != null) custom.uppercase() else label
-            else -> null
-        }
-        val raster = rasterFor(font, shown)
         // буквы из точек, как на точечной матрице: текст рисуется в слой и вырезается сеткой точек
-        val labelFx = (if (st?.labelEffect == LabelEffect.DOTS && raster == null) Modifier.dotMatrix() else Modifier)
+        val labelFx = (if (st?.labelEffect == LabelEffect.DOTS) Modifier.dotMatrix() else Modifier)
             .then(if (ModFx.labelActive) Modifier.modLabel(KeyboardGeometry.nameOf(key, label), key.type == KeyType.CHARACTER) else Modifier)
         when {
             custom != null && key.type != KeyType.CHARACTER -> Text(
@@ -1023,42 +1016,30 @@ internal fun KeyView(
             key.type == KeyType.SPACE && key.label == KeyboardLayouts.NUMBER_PAD_SPACE_LABEL -> Icon(
                 Icons.Rounded.SpaceBar, tr("Пробел"), tint = fg, modifier = Modifier.size((26f * scale).dp)
             )
-            key.type == KeyType.SPACE && raster != null -> RasterText(label, raster, fg.copy(alpha = 0.72f), (13f * scale).sp, w, labelFx)
             key.type == KeyType.SPACE -> Text(
                 label, color = fg.copy(alpha = 0.72f), fontSize = (13f * scale).sp, fontWeight = w,
                 fontFamily = font, maxLines = 1, style = textStyle, modifier = labelFx
             )
             key.type == KeyType.SPACER -> Unit
-            else -> {
-                val size = when {
-                    key.type == KeyType.MODE_SYMBOLS || key.type == KeyType.SYMBOLS_PAGE -> (15f * scale).sp
-                    // цифры верхнего ряда — того же размера, что буквы: раньше были заметно мельче,
-                    // а «Размер букв» масштабировал их от другого основания
-                    else -> ((settings.keyHeightDp * 0.4f).coerceIn(14f, 25f) * settings.keyLabelScale * scale).sp
-                }
-                if (raster != null && shown != null) RasterText(shown, raster, fg, size, w, labelFx)
-                else Text(
+            else -> Text(
                 text = if (custom != null && !upper) custom else if (custom != null) custom.uppercase() else label,
                 color = fg,
                 fontFamily = font,
                 fontWeight = w,
-                fontSize = size,
+                fontSize = when {
+                    key.type == KeyType.MODE_SYMBOLS || key.type == KeyType.SYMBOLS_PAGE -> (15f * scale).sp
+                    // цифры верхнего ряда — того же размера, что буквы: раньше были заметно мельче,
+                    // а «Размер букв» масштабировал их от другого основания
+                    else -> ((settings.keyHeightDp * 0.4f).coerceIn(14f, 25f) * settings.keyLabelScale * scale).sp
+                },
                 maxLines = 1,
                 softWrap = false,
                 textAlign = TextAlign.Center,
                 style = textStyle,
                 modifier = labelFx
             )
-            }
         }
-        val hintRaster = rasterFor(font, hint)
-        if (hint != null && hintRaster != null) {
-            val hintPad = 2.dp + (settings.cornerRadiusDp * 0.25f).dp
-            RasterText(
-                hint, hintRaster, fg.copy(alpha = 0.5f), 10.sp, FontWeight.Bold,
-                Modifier.align(Alignment.TopEnd).padding(top = hintPad, end = hintPad)
-            )
-        } else if (hint != null) {
+        if (hint != null) {
             // у скруглённой клавиши угол «съедает» подсказку: отступ растёт вместе со скруглением,
             // иначе «@» у правого верхнего края вылезает за плашку
             val hintPad = 2.dp + (settings.cornerRadiusDp * 0.25f).dp
@@ -1094,9 +1075,6 @@ internal fun pressedLabelColor(st: KeyStyle?, colors: KeyColors, pressed: Boolea
 }
 
 /** Подпись из точек: содержимое рисуется в отдельный слой и остаётся только там, где точки сетки. */
-/** Keys whose label is an icon, never text. */
-private val NON_TEXT_KEYS = setOf(KeyType.SHIFT, KeyType.BACKSPACE, KeyType.GLOBE, KeyType.STICKERS, KeyType.ENTER, KeyType.SPACER)
-
 internal fun Modifier.dotMatrix(cell: Dp = 2.3.dp): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
@@ -1164,17 +1142,6 @@ internal fun BoxScope.PopupBubbles(
     }
     val items = if (s.expanded) s.variants else listOf(s.primary)
     val layouts = remember(items, style) { items.map { measurer.measure(AnnotatedString(it), style = style) } }
-    // сингальские и другие буквы, которых нет в точечном/пиксельном шрифте темы, — той же сеткой точек
-    val rasterKind = RasterKind.of(font)
-    val popupCtx = LocalContext.current
-    val popupPx = with(LocalDensity.current) { 24.sp.toPx() }
-    val popupMinPitch = with(LocalDensity.current) { 1.4.dp.toPx() }
-    val rasterWeight = style.fontWeight?.weight ?: 400
-    val rasters = remember(items, rasterKind, popupPx, rasterWeight) {
-        items.map { t ->
-            if (rasterKind != null && RasterGlyphs.needs(popupCtx, rasterKind, t)) RasterGlyphs.grid(rasterKind, t, popupPx, rasterWeight, popupMinPitch) else null
-        }
-    }
     val selPos by animateFloatAsState(
         if (s.expanded) s.selected.toFloat() else 0f,
         spring(dampingRatio = 0.7f, stiffness = 700f),
@@ -1378,10 +1345,8 @@ internal fun BoxScope.PopupBubbles(
                     val e = emph(i)
                     val cx = left + slot * (i + 0.5f)
                     val lay = layouts[i]
-                    val rg = rasters[i]
                     scale(scale = (fit * 0.85f).coerceAtMost(1f), pivot = Offset(cx, baseCy)) {
-                        if (rg != null && rasterKind != null) drawRaster(rg, rasterKind, lerp(baseText, selText, e), Offset(cx - rg.width / 2f, baseCy - rg.height / 2f))
-                        else drawText(lay, color = lerp(baseText, selText, e), topLeft = Offset(cx - lay.size.width / 2f, baseCy - lay.size.height / 2f))
+                        drawText(lay, color = lerp(baseText, selText, e), topLeft = Offset(cx - lay.size.width / 2f, baseCy - lay.size.height / 2f))
                     }
                 }
                 return@Canvas
@@ -1482,11 +1447,12 @@ internal fun BoxScope.PopupBubbles(
                     drawGlassRim(popupCache, pillRect, 0.30f, darkPopup, path)
                 }
                 val lay = layouts[i]
-                val rg = rasters[i]
-                val textColor = if ((neumorphPanel || solidPanel) && n == 1) baseText else lerp(baseText, selText, e)
                 scale(scale = r / selR, pivot = Offset(cx, cy)) {
-                    if (rg != null && rasterKind != null) drawRaster(rg, rasterKind, textColor, Offset(cx - rg.width / 2f, cy - rg.height / 2f))
-                    else drawText(lay, color = textColor, topLeft = Offset(cx - lay.size.width / 2f, cy - lay.size.height / 2f))
+                    drawText(
+                        lay,
+                        color = if ((neumorphPanel || solidPanel) && n == 1) baseText else lerp(baseText, selText, e),
+                        topLeft = Offset(cx - lay.size.width / 2f, cy - lay.size.height / 2f)
+                    )
                 }
             }
         }

@@ -1001,12 +1001,6 @@ private fun chipWeight(chip: SuggestionChipModel): Float =
  */
 @Composable
 private fun FitText(text: String, color: Color, font: FontFamily, maxSize: Float, weight: FontWeight, shadow: Shadow? = null) {
-    // буквы, которых нет в точечном/пиксельном шрифте темы (сингальские и т. п.) — той же сеткой точек
-    val raster = rasterFor(font, text)
-    if (raster != null) {
-        FitRasterText(text, raster, color, maxSize.sp, 10.sp, weight)
-        return
-    }
     androidx.compose.foundation.text.BasicText(
         text = text,
         style = androidx.compose.ui.text.TextStyle(color = color, fontFamily = font, fontWeight = weight, fontSize = maxSize.sp, shadow = shadow),
