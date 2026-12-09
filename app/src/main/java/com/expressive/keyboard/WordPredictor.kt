@@ -1220,6 +1220,16 @@ object WordPredictorEngine {
 
     private fun uKey(lang: KeyboardLanguage, w: String) = "${lang.id}:$w"
 
+    /**
+     * Буква или огласовка — то, что набирается клавишей и может быть опечаткой. Сингальские ා ි ් ෙ —
+     * не буквы (isLetter() = false), а знаки; из-за этого сингальские слова раньше вовсе не исправлялись.
+     */
+    private fun isTypoChar(c: Char): Boolean {
+        if (c.isLetter()) return true
+        val t = Character.getType(c)
+        return t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt()
+    }
+
     /** Буква, огласовка, полупробел, ZWJ (сингальские ්‍ය, ්‍ර) или апостроф/дефис внутри слова. */
     fun isWordChar(c: Char): Boolean {
         if (c.isLetter() || c == '\'' || c == '-' || c == Languages.ZERO_WIDTH_NON_JOINER || c == '\u200D') return true
@@ -1361,7 +1371,7 @@ object WordPredictorEngine {
         val d = dictFor(lang) ?: return@getOrPut false
         if (lower.length < 3 || d.rankOf(lower) in 0 until 20_000) return@getOrPut false
         fun frequent(w: String) = d.rank[w]?.let { it < 15_000 } == true
-        val letters = lang.keyPositions.keys.filter { it.isLetter() && it.isLowerCase() }
+        val letters = lang.keyPositions.keys.filter { isTypoChar(it) && !it.isUpperCase() }
         val sb = StringBuilder(lower)
         for (i in lower.indices) {
             // лишняя буква
@@ -1710,7 +1720,7 @@ object WordPredictorEngine {
                 val r = d.rank[w] ?: Int.MAX_VALUE / 2
                 val c = w[p.length]
                 // апостроф/дефис — не клавиша: в динамические зоны они попасть не должны
-                if (c.isLetter()) weights[c] = (weights[c] ?: 0f) + 1f / (r + 30f)
+                if (isTypoChar(c)) weights[c] = (weights[c] ?: 0f) + 1f / (r + 30f)
             }
             i++
         }
@@ -1802,7 +1812,7 @@ object WordPredictorEngine {
     private fun plausibleKeys(lang: KeyboardLanguage, a: Char, touch: KeyTouch?): List<Char> {
         val out = ArrayList<Char>(6)
         for (c in lang.keyPositions.keys) {
-            if (c == a || !c.isLetter()) continue
+            if (c == a || !isTypoChar(c)) continue
             val ok = if (adjacent(lang, a, c)) {
                 touch == null || touchCost(lang, a, touch, c) - touchCost(lang, a, touch, a) < 5f
             } else soundAlike(a, c)
@@ -1900,7 +1910,7 @@ object WordPredictorEngine {
     private fun fuzzyCompletions(lower: String, lang: KeyboardLanguage, prev: String, touches: List<KeyTouch?>?, limit: Int): List<Candidate> {
         val d = dictFor(lang) ?: return emptyList()
         val n = lower.length
-        if (n < 3 || n > 16 || lower.any { !it.isLetter() }) return emptyList()
+        if (n < 3 || n > 16 || lower.any { !isTypoChar(it) && it != '\u200D' }) return emptyList()
         checkCancelled()
         val variants = LinkedHashSet<String>()
         val chars = lower.toCharArray()
@@ -1919,7 +1929,7 @@ object WordPredictorEngine {
         }
         if (n >= 4) {
             for (i in 0 until n) variants += lower.removeRange(i, i + 1)
-            val letters = lang.keyPositions.keys.filter { it.isLetter() }
+            val letters = lang.keyPositions.keys.filter { isTypoChar(it) }
             for (i in 1 until n) for (c in letters) variants += lower.substring(0, i) + c + lower.substring(i)
         }
         variants.remove(lower)
@@ -1970,7 +1980,7 @@ object WordPredictorEngine {
         prev: String,
         touches: List<KeyTouch?>?
     ): String? {
-        if (lower.length < 2 || lower.any { !it.isLetter() && it != '\'' && it != '-' }) return null
+        if (lower.length < 2 || lower.any { !isTypoChar(it) && it != '\'' && it != '-' && it != '\u200D' }) return null
         if (!lang.autoCorrect || !hasDictionary(lang)) return null
         val normal = strength == "NORMAL"
         val hasTouch = touches?.any { it != null } == true
@@ -2015,7 +2025,7 @@ object WordPredictorEngine {
     ): String? {
         if (touches == null || touches.none { it != null } || lower.length < 3) return null
         if (!lang.autoCorrect || !hasDictionary(lang) || userCount(lang, lower) > 0 || isPersonal(lang, lower)) return null
-        if (lower.any { !it.isLetter() }) return null
+        if (lower.any { !isTypoChar(it) && it != '\u200D' }) return null
         val d = dictFor(lang) ?: return null
         val r = d.rankOf(lower).takeIf { it >= 0 } ?: return null
         val normal = strength == "NORMAL"

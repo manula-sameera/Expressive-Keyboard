@@ -55,6 +55,16 @@ class SinhalaPredictionTest {
     }
 
     @Test
+    fun typosWithVowelSignsAreCorrected() {
+        install()
+        // ා ි ෙ ් — знаки, а не буквы: раньше из-за них сингальские слова не исправлялись вовсе
+        assertEquals("ගෙදර", WordPredictorEngine.autoCorrectionFor("ගෙසර", si, "SAFE"))
+        assertEquals("කොහොමද", WordPredictorEngine.autoCorrectionFor("කොහොමස", si, "SAFE"))
+        assertEquals("ගෙදර", WordPredictorEngine.autoCorrectionFor("ගෙදරර", si, "NORMAL"))
+        WordPredictorEngine.clearUserData()
+    }
+
+    @Test
     fun emptyBarShowsCommonWordsWithVowelSigns() {
         install()
         // с пустым словом — самые частые слова языка; «මේ» (с огласовкой) раньше отсеивался
