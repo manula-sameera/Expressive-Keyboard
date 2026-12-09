@@ -475,6 +475,8 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     "Парные скобки" to "Paired brackets",
     "( [ { « сразу закрываются, курсор встаёт внутрь" to "( [ { « close immediately, the cursor goes inside",
     "Инкогнито" to "Incognito",
+    "Инкогнито в приватных вкладках" to "Incognito in private tabs",
+    "Включать само, когда приложение просит приватный ввод — например, вкладка инкогнито в Chrome" to "Turn on automatically when an app asks for private input, like a Chrome incognito tab",
     "Не учить новые слова и не запоминать буфер. Кнопка есть и на панели инструментов" to "Don't learn new words or remember the clipboard. Also available on the toolbar",
     "Исправления" to "Corrections",
     "Автоисправление" to "Autocorrect",

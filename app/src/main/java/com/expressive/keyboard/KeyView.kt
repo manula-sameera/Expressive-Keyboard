@@ -986,8 +986,15 @@ internal fun KeyView(
         }
         // «Толщина букв» из настроек действует во всех темах
         val w = weight
+        // буквы, которых нет в точечном/пиксельном шрифте темы (сингальские и т. п.), рисуем той же сеткой точек
+        val shown = when {
+            key.type == KeyType.SPACE -> label
+            key.type !in NON_TEXT_KEYS -> if (custom != null && !upper) custom else if (custom != null) custom.uppercase() else label
+            else -> null
+        }
+        val raster = rasterFor(font, shown)
         // буквы из точек, как на точечной матрице: текст рисуется в слой и вырезается сеткой точек
-        val labelFx = (if (st?.labelEffect == LabelEffect.DOTS) Modifier.dotMatrix() else Modifier)
+        val labelFx = (if (st?.labelEffect == LabelEffect.DOTS && raster == null) Modifier.dotMatrix() else Modifier)
             .then(if (ModFx.labelActive) Modifier.modLabel(KeyboardGeometry.nameOf(key, label), key.type == KeyType.CHARACTER) else Modifier)
         when {
             custom != null && key.type != KeyType.CHARACTER -> Text(
@@ -1016,30 +1023,42 @@ internal fun KeyView(
             key.type == KeyType.SPACE && key.label == KeyboardLayouts.NUMBER_PAD_SPACE_LABEL -> Icon(
                 Icons.Rounded.SpaceBar, tr("Пробел"), tint = fg, modifier = Modifier.size((26f * scale).dp)
             )
+            key.type == KeyType.SPACE && raster != null -> RasterText(label, raster, fg.copy(alpha = 0.72f), (13f * scale).sp, w, labelFx)
             key.type == KeyType.SPACE -> Text(
                 label, color = fg.copy(alpha = 0.72f), fontSize = (13f * scale).sp, fontWeight = w,
                 fontFamily = font, maxLines = 1, style = textStyle, modifier = labelFx
             )
             key.type == KeyType.SPACER -> Unit
-            else -> Text(
-                text = if (custom != null && !upper) custom else if (custom != null) custom.uppercase() else label,
-                color = fg,
-                fontFamily = font,
-                fontWeight = w,
-                fontSize = when {
+            else -> {
+                val size = when {
                     key.type == KeyType.MODE_SYMBOLS || key.type == KeyType.SYMBOLS_PAGE -> (15f * scale).sp
                     // цифры верхнего ряда — того же размера, что буквы: раньше были заметно мельче,
                     // а «Размер букв» масштабировал их от другого основания
                     else -> ((settings.keyHeightDp * 0.4f).coerceIn(14f, 25f) * settings.keyLabelScale * scale).sp
-                },
+                }
+                if (raster != null && shown != null) RasterText(shown, raster, fg, size, w, labelFx)
+                else Text(
+                text = if (custom != null && !upper) custom else if (custom != null) custom.uppercase() else label,
+                color = fg,
+                fontFamily = font,
+                fontWeight = w,
+                fontSize = size,
                 maxLines = 1,
                 softWrap = false,
                 textAlign = TextAlign.Center,
                 style = textStyle,
                 modifier = labelFx
             )
+            }
         }
-        if (hint != null) {
+        val hintRaster = rasterFor(font, hint)
+        if (hint != null && hintRaster != null) {
+            val hintPad = 2.dp + (settings.cornerRadiusDp * 0.25f).dp
+            RasterText(
+                hint, hintRaster, fg.copy(alpha = 0.5f), 10.sp, FontWeight.Bold,
+                Modifier.align(Alignment.TopEnd).padding(top = hintPad, end = hintPad)
+            )
+        } else if (hint != null) {
             // у скруглённой клавиши угол «съедает» подсказку: отступ растёт вместе со скруглением,
             // иначе «@» у правого верхнего края вылезает за плашку
             val hintPad = 2.dp + (settings.cornerRadiusDp * 0.25f).dp
@@ -1075,6 +1094,9 @@ internal fun pressedLabelColor(st: KeyStyle?, colors: KeyColors, pressed: Boolea
 }
 
 /** Подпись из точек: содержимое рисуется в отдельный слой и остаётся только там, где точки сетки. */
+/** Keys whose label is an icon, never text. */
+private val NON_TEXT_KEYS = setOf(KeyType.SHIFT, KeyType.BACKSPACE, KeyType.GLOBE, KeyType.STICKERS, KeyType.ENTER, KeyType.SPACER)
+
 internal fun Modifier.dotMatrix(cell: Dp = 2.3.dp): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {

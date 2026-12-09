@@ -1,0 +1,171 @@
+package com.expressive.keyboard
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Typeface as AndroidTypeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+import kotlin.math.max
+
+/**
+ * Theme fonts made of dots (Nothing) or pixels (Minecraft) only cover Latin, Cyrillic and Greek:
+ * Sinhala, Tamil, Devanagari and other scripts fell back to the system font and broke the look.
+ * For those letters we draw the system glyph into a bitmap and resample it onto the theme's grid,
+ * so a Sinhala key on the Nothing theme is made of the same round dots as the English one.
+ */
+internal enum class RasterKind(val res: Int, val round: Boolean) {
+    DOTS(R.font.matrix_mono, true),
+    PIXELS(R.font.pixelify, false);
+
+    companion object {
+        fun of(font: FontFamily): RasterKind? = when {
+            font === FontRepository.matrixMono || font === FontRepository.matrixMonoSc -> DOTS
+            font === FontRepository.pixel -> PIXELS
+            else -> null
+        }
+    }
+}
+
+internal object RasterGlyphs {
+    private val typefaces = ConcurrentHashMap<RasterKind, AndroidTypeface>()
+    private val missing = ConcurrentHashMap<String, Boolean>()
+    private val grids = object : LinkedHashMap<String, Grid>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Grid>?) = size > 256
+    }
+
+    class Grid(val width: Float, val height: Float, val pitch: Float, val cells: FloatArray)
+
+    /** Does the theme font lack a glyph for this text (so Android would draw it in the system font)? */
+    fun needs(context: Context, kind: RasterKind, text: String): Boolean {
+        if (text.isEmpty()) return false
+        return missing.getOrPut("${kind.name}\u0000$text") {
+            val tf = typefaces.getOrPut(kind) {
+                runCatching { ResourcesCompat.getFont(context, kind.res) }.getOrNull() ?: return@getOrPut AndroidTypeface.DEFAULT
+            }
+            if (tf === AndroidTypeface.DEFAULT) return@getOrPut false
+            val p = AndroidPaint().apply { typeface = tf }
+            var i = 0
+            var lacks = false
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                val n = Character.charCount(cp)
+                // combining marks, ZWJ and other format characters have no glyph of their own
+                val t = Character.getType(cp)
+                val visible = t != Character.NON_SPACING_MARK.toInt() && t != Character.FORMAT.toInt() &&
+                    t != Character.ENCLOSING_MARK.toInt() && t != Character.COMBINING_SPACING_MARK.toInt() && !Character.isWhitespace(cp)
+                if (visible && !p.hasGlyph(String(Character.toChars(cp)))) { lacks = true; break }
+                i += n
+            }
+            lacks
+        }
+    }
+
+    /**
+     * Grid for [text] at [sizePx]. The matrix font has a dot every 0.1 em; Sinhala needs more rows
+     * than Latin to stay readable, so the pitch is a bit finer than the font's own.
+     */
+    fun grid(kind: RasterKind, text: String, sizePx: Float, weight: Int, minPitch: Float): Grid {
+        val key = "${kind.name}|$text|$sizePx|$weight|$minPitch"
+        synchronized(grids) { grids[key]?.let { return it } }
+        val pitch = max(sizePx * (if (kind.round) 0.072f else 0.08f), minPitch)
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            textSize = sizePx
+            // thin system strokes fall between grid cells: draw a little bolder than asked
+            typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(500, 800), false)
+        }
+        val fm = paint.fontMetrics
+        val w = max(1f, paint.measureText(text))
+        val h = max(1f, fm.descent - fm.ascent)
+        val cols = ceil(w / pitch).toInt().coerceAtLeast(1)
+        val rows = ceil(h / pitch).toInt().coerceAtLeast(1)
+        val bw = ceil(cols * pitch).toInt()
+        val bh = ceil(rows * pitch).toInt()
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ALPHA_8)
+        // centre the text inside the grid so the dots sit symmetrically around the letter
+        android.graphics.Canvas(bmp).drawText(text, (bw - w) / 2f, (bh - h) / 2f - fm.ascent, paint)
+        val buf = ByteBuffer.allocate(bmp.rowBytes * bh)
+        bmp.copyPixelsToBuffer(buf)
+        bmp.recycle()
+        val bytes = buf.array()
+        val stride = bytes.size / bh
+        val out = ArrayList<Float>()
+        for (r in 0 until rows) {
+            val y0 = (r * pitch).toInt()
+            val y1 = ((r + 1) * pitch).toInt().coerceAtMost(bh)
+            for (c in 0 until cols) {
+                val x0 = (c * pitch).toInt()
+                val x1 = ((c + 1) * pitch).toInt().coerceAtMost(bw)
+                var sum = 0
+                var n = 0
+                for (y in y0 until y1) for (x in x0 until x1) {
+                    sum += bytes[y * stride + x].toInt() and 0xFF
+                    n++
+                }
+                if (n > 0 && sum >= n * 255 * 0.32f) {
+                    out += (c + 0.5f) * pitch - (bw - w) / 2f
+                    out += (r + 0.5f) * pitch - (bh - h) / 2f
+                }
+            }
+        }
+        val g = Grid(w, h, pitch, out.toFloatArray())
+        synchronized(grids) { grids[key] = g }
+        return g
+    }
+}
+
+/** Text drawn on the theme's dot or pixel grid; same box as a one-line Text with the same size. */
+@Composable
+internal fun RasterText(
+    text: String,
+    kind: RasterKind,
+    color: Color,
+    fontSize: TextUnit,
+    weight: FontWeight?,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val sizePx = with(density) { fontSize.toPx() }
+    val minPitch = with(density) { 1.4.dp.toPx() }
+    val w = weight?.weight ?: 400
+    val g = remember(text, kind, sizePx, w, minPitch) { RasterGlyphs.grid(kind, text, sizePx, w, minPitch) }
+    val box = with(density) { DpSize(g.width.toDp(), g.height.toDp()) }
+    Canvas(modifier.then(Modifier.size(box))) {
+        val cells = g.cells
+        if (kind.round) {
+            val r = g.pitch * 0.46f
+            var i = 0
+            while (i < cells.size) { drawCircle(color, r, Offset(cells[i], cells[i + 1])); i += 2 }
+        } else {
+            val s = g.pitch * 0.98f
+            var i = 0
+            while (i < cells.size) { drawRect(color, Offset(cells[i] - s / 2f, cells[i + 1] - s / 2f), Size(s, s)); i += 2 }
+        }
+    }
+}
+
+/** Theme's raster kind if [text] has letters its font can't draw, else null (use a normal Text). */
+@Composable
+internal fun rasterFor(font: FontFamily, text: String?): RasterKind? {
+    if (text.isNullOrEmpty()) return null
+    val kind = RasterKind.of(font) ?: return null
+    val ctx = LocalContext.current
+    return remember(kind, text) { if (RasterGlyphs.needs(ctx, kind, text)) kind else null }
+}

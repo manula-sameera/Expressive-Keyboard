@@ -465,6 +465,9 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
         ToggleItem(Icons.Rounded.VisibilityOff, "Инкогнито", "Не учить новые слова и не запоминать буфер. Кнопка есть и на панели инструментов", settings.incognito) {
             KeyboardPrefs.edit(context) { putBoolean("incognito", it) }
         }
+        ToggleItem(Icons.Rounded.VisibilityOff, "Инкогнито в приватных вкладках", "Включать само, когда приложение просит приватный ввод — например, вкладка инкогнито в Chrome", settings.autoIncognito) {
+            KeyboardPrefs.edit(context) { putBoolean("auto_incognito", it) }
+        }
     }
     if (part == SettingsPage.CLIPBOARD) SettingsSection("Буфер обмена") {
         ToggleItem(Icons.Rounded.SpaceBar, "Пробел после вставки из буфера", "Добавлять пробел после вставленного текста", settings.clipboardSpaceAfterPaste) {

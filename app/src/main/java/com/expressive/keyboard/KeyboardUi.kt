@@ -164,7 +164,8 @@ fun KeyboardRoot(
     onModBounds: (android.graphics.Rect?, android.graphics.Rect?) -> Unit = { _, _ -> }
 ) {
     val prefs by KeyboardPrefs.observe()
-    val raw = remember(prefs, PowerState.saver) { prefs.forPower(PowerState.saver) }
+    val privateField = FieldPrivacy.active
+    val raw = remember(prefs, PowerState.saver, privateField) { prefs.forPower(PowerState.saver).forField(privateField) }
     val systemDark = isSystemInDarkTheme()
     val dark = when (raw.themeMode) {
         "DARK", "AMOLED" -> true

@@ -291,16 +291,19 @@ class ComposeKeyboardService : InputMethodService(),
      */
     private var settingsBase: KeyboardSettings? = null
     private var settingsSaver: Boolean? = null
+    private var settingsPrivate: Boolean? = null
     @Volatile private var settingsCached: KeyboardSettings? = null
 
     private val settings: KeyboardSettings get() {
         val base = KeyboardPrefs.current(this)
         val saver = PowerState.saver
+        val private = FieldPrivacy.active
         val cached = settingsCached
-        if (cached != null && base === settingsBase && saver == settingsSaver) return cached
-        return base.forPower(saver).also {
+        if (cached != null && base === settingsBase && saver == settingsSaver && private == settingsPrivate) return cached
+        return base.forPower(saver).forField(private).also {
             settingsBase = base
             settingsSaver = saver
+            settingsPrivate = private
             settingsCached = it
         }
     }
@@ -964,6 +967,8 @@ class ComposeKeyboardService : InputMethodService(),
     private fun fieldKey(info: EditorInfo?): String =
         (info?.packageName ?: "") + "/" + (info?.fieldId ?: -1)
 
+    private var privacyFieldKey = ""
+
     private fun resetForInput(info: EditorInfo?, restarting: Boolean) {
         invalidatePredictions()
         deletedText = null
@@ -971,6 +976,11 @@ class ComposeKeyboardService : InputMethodService(),
         wordTouches.clear()
         touchesFor = ""
         inputGeneration++
+        // вкладка инкогнито браузера (как в Gboard): приложение просит не учиться на вводе
+        if (!restarting || fieldKey(info) != privacyFieldKey) FieldPrivacy.dismissed = false
+        privacyFieldKey = fieldKey(info)
+        FieldPrivacy.requested = info != null &&
+            (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         flags = computeFlags(info)
         kb.passwordField = flags.isPassword
         // в поле пароля и в инкогнито моды не видят ни набираемого текста, ни буфера

@@ -346,6 +346,8 @@ data class KeyboardSettings(
     val soundStyle: String = "SYSTEM",
     val autoPair: Boolean = false,                // ( → () и курсор внутрь
     val incognito: Boolean = false,               // не учить слова и не запоминать буфер
+    /** Само включать инкогнито, когда приложение просит не учиться (вкладка инкогнито в Chrome и т. п.). */
+    val autoIncognito: Boolean = true,
     // --- оформление из плагина ---
     val skinPlugin: String = "",
     /** Настройки тем: JSON { "id темы": { "id настройки": значение } }. */
@@ -433,6 +435,13 @@ data class KeyboardSettings(
     }
 
     /** Настройки для клавиатуры с учётом энергосбережения; экран настроек показывает исходные значения. */
+    /**
+     * Поле просит не учиться на вводе (IME_FLAG_NO_PERSONALIZED_LEARNING — так делает вкладка
+     * инкогнито в Chrome, Firefox, Brave, Edge) — на время этого поля включаем инкогнито.
+     */
+    fun forField(privateField: Boolean): KeyboardSettings =
+        if (privateField && autoIncognito && !incognito) copy(incognito = true) else this
+
     fun forPower(systemSaver: Boolean): KeyboardSettings {
         val on = when (ecoWhen) {
             "ALWAYS" -> true
@@ -692,6 +701,7 @@ object KeyboardPrefs {
                 ?: if (p.getLong("custom_sound_version", 0L) != 0L) "CUSTOM" else "SYSTEM",
             autoPair = p.getBoolean("auto_pair", false),
             incognito = p.getBoolean("incognito", false),
+            autoIncognito = p.getBoolean("auto_incognito", true),
             skinPlugin = p.getString("skin_plugin", "") ?: "",
             skinOptions = p.getString("skin_options", "") ?: "",
             languages = p.getString("languages", "ru,en")?.ifBlank { "ru,en" } ?: "ru,en",
@@ -759,7 +769,7 @@ object KeyboardPrefs {
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
             "show_hints", "show_header", "round_top_without_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "sinhala_visual", "show_suggestions", "emoji_suggestions", "inline_calculator", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
             "backspace_swipe", "fast_backspace_repeat", "swipe_down_hide", "clipboard_history", "clipboard_space_after_paste", "clipboard_pinned_top", "clipboard_hide_on_type", "classic_settings_ui", "show_keyboard_preview", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
-            "space_long_press", "auto_pair", "incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation", "static_photo_blur", "dynamic_shadows",
+            "space_long_press", "auto_pair", "incognito", "auto_incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation", "static_photo_blur", "dynamic_shadows",
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split"
         ).forEach { put(it, 'b') }
         listOf(

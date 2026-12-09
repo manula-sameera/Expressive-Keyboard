@@ -808,7 +808,13 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             id == "one_handed" -> KeyboardPrefs.edit(context) { putString("one_handed", if (settings.oneHanded == "OFF") "RIGHT" else "OFF") }
             id == "floating" -> KeyboardPrefs.edit(context) { putBoolean("floating_keyboard", !settings.floating) }
             id == "incognito" -> {
-                KeyboardPrefs.edit(context) { putBoolean("incognito", !settings.incognito) }
+                val stored = KeyboardPrefs.current(context).incognito
+                when {
+                    // включено само из-за вкладки инкогнито — выключаем только для этого поля
+                    settings.incognito && !stored -> FieldPrivacy.dismissed = true
+                    !settings.incognito && FieldPrivacy.requested && FieldPrivacy.dismissed -> FieldPrivacy.dismissed = false
+                    else -> KeyboardPrefs.edit(context) { putBoolean("incognito", !settings.incognito) }
+                }
                 Toast.makeText(context, tr(if (settings.incognito) "Инкогнито выключено" else "Инкогнито: слова и буфер не запоминаются"), Toast.LENGTH_SHORT).show()
             }
             id == "settings" -> actions.openSettings()
