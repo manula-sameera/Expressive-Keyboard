@@ -22,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.core.content.res.ResourcesCompat
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
@@ -48,7 +47,6 @@ internal enum class RasterKind(val res: Int, val round: Boolean) {
 }
 
 internal object RasterGlyphs {
-    private val typefaces = ConcurrentHashMap<RasterKind, AndroidTypeface>()
     private val missing = ConcurrentHashMap<String, Boolean>()
     private val grids = object : LinkedHashMap<String, Grid>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Grid>?) = size > 256
@@ -63,24 +61,31 @@ internal object RasterGlyphs {
         measureText(text)
     }
 
-    /** Does the theme font lack a glyph for this text (so Android would draw it in the system font)? */
+    /** Code points the bundled theme font really contains, read from its cmap table. */
+    private val coverage = ConcurrentHashMap<RasterKind, Set<Int>>()
+
+    /**
+     * Does the theme font lack a glyph for this text (so Android would draw it in the system font)?
+     * Paint.hasGlyph() can't answer this: it also counts the system fallback fonts, so it said
+     * "yes" for Sinhala on every phone and the dots never appeared. We read the font's own cmap.
+     */
     fun needs(context: Context, kind: RasterKind, text: String): Boolean {
         if (text.isEmpty()) return false
         return missing.getOrPut("${kind.name}\u0000$text") {
-            val tf = typefaces.getOrPut(kind) {
-                runCatching { ResourcesCompat.getFont(context, kind.res) }.getOrNull() ?: return@getOrPut AndroidTypeface.DEFAULT
+            val cmap = coverage.getOrPut(kind) {
+                runCatching {
+                    context.resources.openRawResource(kind.res).use { FontCmap.codePoints(it.readBytes()) }
+                }.getOrNull() ?: emptySet()
             }
-            if (tf === AndroidTypeface.DEFAULT) return@getOrPut false
-            val p = AndroidPaint().apply { typeface = tf }
+            if (cmap.isEmpty()) return@getOrPut false
             var i = 0
             var lacks = false
             while (i < text.length) {
                 val cp = text.codePointAt(i)
-                val n = Character.charCount(cp)
                 // only letters and digits: marks and ZWJ have no glyph of their own, and emoji or
                 // arrows must stay in colour / the system font rather than turn into dots
-                if (Character.isLetterOrDigit(cp) && !p.hasGlyph(String(Character.toChars(cp)))) { lacks = true; break }
-                i += n
+                if (Character.isLetterOrDigit(cp) && cp !in cmap) { lacks = true; break }
+                i += Character.charCount(cp)
             }
             lacks
         }
@@ -201,4 +206,68 @@ internal fun rasterFor(font: FontFamily, text: String?): RasterKind? {
     val kind = RasterKind.of(font) ?: return null
     val ctx = LocalContext.current
     return remember(kind, text) { if (RasterGlyphs.needs(ctx, kind, text)) kind else null }
+}
+
+/** Minimal TrueType/OpenType cmap reader: the set of code points a font maps (formats 4 and 12). */
+internal object FontCmap {
+    fun codePoints(font: ByteArray): Set<Int> {
+        val b = ByteBuffer.wrap(font)
+        fun u16(o: Int) = b.getShort(o).toInt() and 0xFFFF
+        fun u32(o: Int) = b.getInt(o).toLong() and 0xFFFFFFFFL
+        val numTables = u16(4)
+        var cmap = -1
+        for (t in 0 until numTables) {
+            val rec = 12 + t * 16
+            if (b.getInt(rec) == 0x636D6170) { cmap = u32(rec + 8).toInt(); break } // 'cmap'
+        }
+        if (cmap < 0) return emptySet()
+        // prefer the full-Unicode subtable (format 12), else the BMP one (format 4)
+        var best = -1
+        var bestFormat = 0
+        for (i in 0 until u16(cmap + 2)) {
+            val rec = cmap + 4 + i * 8
+            val platform = u16(rec)
+            val encoding = u16(rec + 2)
+            val off = cmap + u32(rec + 4).toInt()
+            val format = u16(off)
+            val unicode = platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))
+            if (!unicode || (format != 4 && format != 12)) continue
+            if (format > bestFormat) { best = off; bestFormat = format }
+        }
+        if (best < 0) return emptySet()
+        val out = HashSet<Int>(2048)
+        if (bestFormat == 12) {
+            val groups = u32(best + 12).toInt()
+            for (g in 0 until groups) {
+                val rec = best + 16 + g * 12
+                val start = u32(rec).toInt()
+                val end = u32(rec + 4).toInt()
+                if (u32(rec + 8) == 0L && start == end) continue
+                for (cp in start..end) out += cp
+            }
+        } else {
+            val segX2 = u16(best + 6)
+            val ends = best + 14
+            val starts = ends + segX2 + 2
+            val deltas = starts + segX2
+            val ranges = deltas + segX2
+            for (s in 0 until segX2 / 2) {
+                val end = u16(ends + s * 2)
+                val start = u16(starts + s * 2)
+                val delta = u16(deltas + s * 2)
+                val rangeOff = u16(ranges + s * 2)
+                if (start == 0xFFFF) continue
+                for (c in start..end) {
+                    val glyph = if (rangeOff == 0) (c + delta) and 0xFFFF
+                    else {
+                        val at = ranges + s * 2 + rangeOff + (c - start) * 2
+                        val g = if (at + 1 < font.size) u16(at) else 0
+                        if (g == 0) 0 else (g + delta) and 0xFFFF
+                    }
+                    if (glyph != 0) out += c
+                }
+            }
+        }
+        return out
+    }
 }
