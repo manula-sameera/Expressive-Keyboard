@@ -57,7 +57,7 @@ internal object RasterGlyphs {
     /** Width of [text] in the system font at [sizePx], as [grid] lays it out. */
     fun measure(text: String, sizePx: Float, weight: Int): Float = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).run {
         textSize = sizePx
-        typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(400, 500), false)
+        typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, RASTER_WEIGHT, false)
         measureText(text)
     }
 
@@ -101,10 +101,10 @@ internal object RasterGlyphs {
         val key = "${kind.name}|$text|$sizePx|$weight|$minPitch"
         synchronized(grids) { grids[key]?.let { return it } }
         val pitch = max(sizePx * PITCH_EM, minPitch)
-        // regular weight: bold strokes come out two dots wide and close the counters
+        // bold: two-dot strokes read at a glance on a phone; centre-weighted sampling keeps the loops open
         val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
             textSize = sizePx * SS
-            typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(400, 500), false)
+            typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, RASTER_WEIGHT, false)
         }
         val fm = paint.fontMetrics
         val w = max(1f, paint.measureText(text) / SS)
@@ -134,6 +134,7 @@ internal object RasterGlyphs {
     }
 
     private const val PITCH_EM = 0.06f
+    private const val RASTER_WEIGHT = 700
     private const val SS = 2f
     private const val THRESHOLD = 0.5f
 
