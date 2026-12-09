@@ -1,12 +1,21 @@
 name: Release
 
-# Push a tag like v11.3.2 to publish a signed APK as a GitHub release of this repository.
-# The app's update checker (Updater.kt) reads these releases. The tag must equal versionName in
-# app/build.gradle.kts, and versionCode must be higher than in the previous release.
+# Publishes a signed APK as a GitHub release of this repository. The app's update checker
+# (Updater.kt) reads these releases.
+#
+# Three ways to start it:
+#  - run "Build APK" by hand (Actions -> Build APK -> Run workflow) with "Publish a release" ticked;
+#  - run this workflow by hand (Actions -> Release -> Run workflow) on any branch;
+#  - push a tag like v11.5.0.
+# The release is named after versionName in app/build.gradle.kts (tag v<versionName>), and versionCode
+# must be higher than in the previous release. Run on a version that is already released, it stops
+# with an error: bump versionName/versionCode first.
 
 on:
   push:
     tags: [ "v*" ]
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: write
@@ -19,16 +28,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check tag matches versionName
+      - name: Work out the release tag
         id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -1)
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$version" != "$tag" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version in app/build.gradle.kts"
+          if [ -z "$version" ]; then
+            echo "::error::versionName not found in app/build.gradle.kts"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            # started by pushing a tag: it must name the same version as the code
+            if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version in app/build.gradle.kts"
+              exit 1
+            fi
+          fi
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Bump versionName and versionCode in app/build.gradle.kts to publish a new one."
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Android setup
         uses: ./.github/actions/android-setup
@@ -71,8 +94,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.apk \
+          # --target creates the tag on this commit when the run was started by hand (not by a tag push)
+          gh release create "${{ steps.version.outputs.tag }}" dist/*.apk \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
+            --target "$GITHUB_SHA" \
+            --title "${{ steps.version.outputs.tag }}" \
             --generate-notes \
             --latest

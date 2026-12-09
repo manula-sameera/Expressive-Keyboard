@@ -5,12 +5,26 @@ on:
     branches: [ "main", "master" ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a release (APK on the Releases page, seen by the in-app update check)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
+  # Run by hand with "Publish a release" ticked: build, sign and publish in the Release workflow
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
+
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.release
     runs-on: ubuntu-latest
 
     steps:

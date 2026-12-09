@@ -72,10 +72,17 @@ The APK will be in `app/build/outputs/apk/debug/`.
 
 ### Publishing a release
 
-The **Release** workflow (`.github/workflows/release.yml`) builds a signed APK and attaches it to a GitHub Release.
-It needs the repository secrets `KEYSTORE_BASE64` (`base64 -w0 release.jks`), `KEYSTORE_PASSWORD`, `KEY_ALIAS`
-and `KEY_PASSWORD`. Bump `versionCode`/`versionName` in `app/build.gradle.kts`, then push a matching tag:
-`git tag v11.4.0 && git push origin v11.4.0`. The **Build APK** workflow only uploads build artifacts.
+The **Release** workflow (`.github/workflows/release.yml`) builds a signed APK and attaches it to a GitHub Release;
+the in-app update check reads those releases. It needs the repository secrets `KEYSTORE_BASE64`
+(`base64 -w0 release.jks`), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts` and push.
+2. Open **Actions → Build APK → Run workflow**, pick the branch, keep **Publish a release** ticked and run it.
+   The release is tagged `v<versionName>` on that commit. (Running **Actions → Release** by hand, or pushing a
+   tag such as `v11.5.0`, does the same.)
+
+A version that is already released is refused: bump the version first. Untick **Publish a release** to only
+build an APK artifact; pushes to `main` and pull requests also just build artifacts.
 
 Emoji image styles and the large Russian dictionary (word pairs, triples, rare words) are not inside the APK.
 The build packs them into `app/build/packs/*.zip` (names contain a content hash), the Release workflow uploads
