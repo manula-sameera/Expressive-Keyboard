@@ -65,6 +65,26 @@ class SinhalaPredictionTest {
     }
 
     @Test
+    fun commonMisspellingsAreFixed() {
+        val typos = File("src/main/assets/dict/si_typos.txt").readLines()
+            .mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        WordPredictorEngine.installDictionary(si, words, RareWords.parse(File("src/main/assets/dict/si_more.txt").readLines()), typos = typos)
+        WordPredictorEngine.clearUserData()
+        // ණ/න, ළ/ල, ශ/ෂ/ස, මහාප්‍රාණ, සඤ්ඤක — даже если ошибка есть в словаре как «слово»
+        for ((typed, fixed) in listOf("හොද" to "හොඳ", "සදහා" to "සඳහා", "ලස්සණයි" to "ලස්සනයි", "කරණවා" to "කරනවා",
+            "ගැණ" to "ගැන", "සම්බන්දයෙන්" to "සම්බන්ධයෙන්", "විශේශ" to "විශේෂ", "කාළය" to "කාලය")) {
+            assertEquals(typed, fixed, WordPredictorEngine.autoCorrectionFor(typed, si, "SAFE"))
+        }
+        // правильные слова и настоящие слова, похожие на ошибку, не трогаем
+        for (w in words.take(5000).filter { it !in typos } + listOf("ශුභ", "අනූව", "පේර", "සීය", "කොහොඹ", "වීදියට", "බදින", "අහමු")) {
+            assertNull(w, WordPredictorEngine.autoCorrectionFor(w, si, "SAFE"))
+        }
+        // цепочек нет: исправление само не исправляется дальше
+        for (v in typos.values) assertTrue(v, v !in typos)
+        WordPredictorEngine.clearUserData()
+    }
+
+    @Test
     fun emptyBarShowsCommonWordsWithVowelSigns() {
         install()
         // с пустым словом — самые частые слова языка; «මේ» (с огласовкой) раньше отсеивался
