@@ -2685,28 +2685,15 @@ class ComposeKeyboardService : InputMethodService(),
         }
         val ic = currentInputConnection ?: return
         glideWord = false
-        // эмодзи из подсказок: вставить с пробелом; прошлое слово остаётся контекстом для следующего
+        // эмодзи из подсказок заменяет слово, по которому найдено («apple» → 🍎), как в Gboard;
+        // ⌫ сразу после — вернуть слово
         if (chip.isEmoji) {
-            learnEmoji(chip.commitWord)
-            EmojiRecents.add(this, chip.commitWord)
-            commitEditorText(chip.commitWord + " ")
-            autoSpace = true
+            pickEmojiSuggestion(ic, chip.commitWord)
             return
         }
         val tw = tapWord
         if (tw != null && composing.isEmpty() && !chip.isUndo) {
             replaceTapWord(ic, tw, chip)
-            return
-        }
-        if (chip.isEmoji) {
-            EmojiRecents.add(this, chip.commitWord)
-            val glue = composing.isEmpty() && ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
-            icCommit(ic, (if (glue) " " else "") + chip.commitWord + " ")
-            undo = null
-            autoSpace = true
-            lastActionWasSpace = false
-            if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
-            schedulePredictions()
             return
         }
         val u = undo
@@ -2732,6 +2719,45 @@ class ComposeKeyboardService : InputMethodService(),
             lastCommittedWord = word
         }
         undo = null
+        autoSpace = true
+        lastActionWasSpace = false
+        if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
+        schedulePredictions()
+    }
+
+    private fun pickEmojiSuggestion(ic: InputConnection, emoji: String) {
+        deletedText = null
+        tapWord = null
+        // контекст «слово → эмодзи» учим, пока слово ещё в поле
+        learnEmoji(emoji)
+        EmojiRecents.add(this, emoji)
+        if (Cjk.isCjk(kb.language.composer) && composing.isNotEmpty() && rawComposing.isNotEmpty()) commitCjk(ic, 0, all = true)
+        val text = "$emoji "
+        var replaced = ""
+        if (composing.isNotEmpty()) {
+            // набираемое слово — это composing-область: commitText заменяет его целиком
+            replaced = composing
+            learn(lastCommittedWord, composing)
+            icCommit(ic, text)
+        } else {
+            // слово уже ушло пробелом: «apple␣» перед курсором меняем на «🍎␣»
+            val prev = lastCommittedWord
+            val before = ic.getTextBeforeCursor(prev.length + 2, 0)?.toString().orEmpty()
+            val tail = before.takeLast(prev.length + 1)
+            val boundary = before.length <= prev.length + 1 || !isWordLetter(before[before.length - prev.length - 2])
+            if (lastActionWasSpace && prev.isNotEmpty() && tail == "$prev " && boundary) {
+                replaced = prev
+                ic.beginBatchEdit()
+                icDeleteBefore(ic, tail.length)
+                icCommit(ic, text)
+                ic.endBatchEdit()
+            } else {
+                val glue = ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.let { isWordLetter(it) || it.isDigit() } == true
+                icCommit(ic, (if (glue) " " else "") + text)
+            }
+        }
+        undo = if (replaced.isNotEmpty()) UndoAutoCorrectState(replaced, text) else null
+        tokenHasSymbol = true
         autoSpace = true
         lastActionWasSpace = false
         if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF

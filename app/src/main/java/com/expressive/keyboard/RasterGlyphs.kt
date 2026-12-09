@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Typeface as AndroidTypeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -53,6 +56,13 @@ internal object RasterGlyphs {
 
     class Grid(val width: Float, val height: Float, val pitch: Float, val cells: FloatArray)
 
+    /** Width of [text] in the system font at [sizePx], as [grid] lays it out. */
+    fun measure(text: String, sizePx: Float, weight: Int): Float = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).run {
+        textSize = sizePx
+        typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(500, 800), false)
+        measureText(text)
+    }
+
     /** Does the theme font lack a glyph for this text (so Android would draw it in the system font)? */
     fun needs(context: Context, kind: RasterKind, text: String): Boolean {
         if (text.isEmpty()) return false
@@ -67,11 +77,9 @@ internal object RasterGlyphs {
             while (i < text.length) {
                 val cp = text.codePointAt(i)
                 val n = Character.charCount(cp)
-                // combining marks, ZWJ and other format characters have no glyph of their own
-                val t = Character.getType(cp)
-                val visible = t != Character.NON_SPACING_MARK.toInt() && t != Character.FORMAT.toInt() &&
-                    t != Character.ENCLOSING_MARK.toInt() && t != Character.COMBINING_SPACING_MARK.toInt() && !Character.isWhitespace(cp)
-                if (visible && !p.hasGlyph(String(Character.toChars(cp)))) { lacks = true; break }
+                // only letters and digits: marks and ZWJ have no glyph of their own, and emoji or
+                // arrows must stay in colour / the system font rather than turn into dots
+                if (Character.isLetterOrDigit(cp) && !p.hasGlyph(String(Character.toChars(cp)))) { lacks = true; break }
                 i += n
             }
             lacks
@@ -147,17 +155,42 @@ internal fun RasterText(
     val w = weight?.weight ?: 400
     val g = remember(text, kind, sizePx, w, minPitch) { RasterGlyphs.grid(kind, text, sizePx, w, minPitch) }
     val box = with(density) { DpSize(g.width.toDp(), g.height.toDp()) }
-    Canvas(modifier.then(Modifier.size(box))) {
-        val cells = g.cells
-        if (kind.round) {
-            val r = g.pitch * 0.46f
-            var i = 0
-            while (i < cells.size) { drawCircle(color, r, Offset(cells[i], cells[i + 1])); i += 2 }
-        } else {
-            val s = g.pitch * 0.98f
-            var i = 0
-            while (i < cells.size) { drawRect(color, Offset(cells[i] - s / 2f, cells[i + 1] - s / 2f), Size(s, s)); i += 2 }
+    Canvas(modifier.then(Modifier.size(box))) { drawRaster(g, kind, color, Offset.Zero) }
+}
+
+/** Draws a [RasterGlyphs.Grid] with its text box's top-left corner at [topLeft]. */
+internal fun DrawScope.drawRaster(g: RasterGlyphs.Grid, kind: RasterKind, color: Color, topLeft: Offset) {
+    val cells = g.cells
+    val x0 = topLeft.x
+    val y0 = topLeft.y
+    if (kind.round) {
+        val r = g.pitch * 0.46f
+        var i = 0
+        while (i < cells.size) { drawCircle(color, r, Offset(x0 + cells[i], y0 + cells[i + 1])); i += 2 }
+    } else {
+        val s = g.pitch * 0.98f
+        var i = 0
+        while (i < cells.size) { drawRect(color, Offset(x0 + cells[i] - s / 2f, y0 + cells[i + 1] - s / 2f), Size(s, s)); i += 2 }
+    }
+}
+
+/**
+ * One-line raster text that shrinks to fit the width it's given, like a step-based auto-size
+ * Text (suggestion chips): from [maxSize] down to [minSize].
+ */
+@Composable
+internal fun FitRasterText(text: String, kind: RasterKind, color: Color, maxSize: TextUnit, minSize: TextUnit, weight: FontWeight?) {
+    val density = LocalDensity.current
+    BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val maxPx = with(density) { maxSize.toPx() }
+        val minPx = with(density) { minSize.toPx() }
+        val avail = constraints.maxWidth.toFloat()
+        val w = weight?.weight ?: 400
+        val sizePx = remember(text, maxPx, minPx, avail, w) {
+            val natural = RasterGlyphs.measure(text, maxPx, w)
+            if (natural <= avail || natural <= 0f || avail <= 0f) maxPx else max(minPx, maxPx * avail / natural)
         }
+        RasterText(text, kind, color, with(density) { sizePx.toSp() }, weight)
     }
 }
 

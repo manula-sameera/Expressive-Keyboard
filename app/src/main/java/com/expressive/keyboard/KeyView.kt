@@ -1164,6 +1164,17 @@ internal fun BoxScope.PopupBubbles(
     }
     val items = if (s.expanded) s.variants else listOf(s.primary)
     val layouts = remember(items, style) { items.map { measurer.measure(AnnotatedString(it), style = style) } }
+    // сингальские и другие буквы, которых нет в точечном/пиксельном шрифте темы, — той же сеткой точек
+    val rasterKind = RasterKind.of(font)
+    val popupCtx = LocalContext.current
+    val popupPx = with(LocalDensity.current) { 24.sp.toPx() }
+    val popupMinPitch = with(LocalDensity.current) { 1.4.dp.toPx() }
+    val rasterWeight = style.fontWeight?.weight ?: 400
+    val rasters = remember(items, rasterKind, popupPx, rasterWeight) {
+        items.map { t ->
+            if (rasterKind != null && RasterGlyphs.needs(popupCtx, rasterKind, t)) RasterGlyphs.grid(rasterKind, t, popupPx, rasterWeight, popupMinPitch) else null
+        }
+    }
     val selPos by animateFloatAsState(
         if (s.expanded) s.selected.toFloat() else 0f,
         spring(dampingRatio = 0.7f, stiffness = 700f),
@@ -1367,8 +1378,10 @@ internal fun BoxScope.PopupBubbles(
                     val e = emph(i)
                     val cx = left + slot * (i + 0.5f)
                     val lay = layouts[i]
+                    val rg = rasters[i]
                     scale(scale = (fit * 0.85f).coerceAtMost(1f), pivot = Offset(cx, baseCy)) {
-                        drawText(lay, color = lerp(baseText, selText, e), topLeft = Offset(cx - lay.size.width / 2f, baseCy - lay.size.height / 2f))
+                        if (rg != null && rasterKind != null) drawRaster(rg, rasterKind, lerp(baseText, selText, e), Offset(cx - rg.width / 2f, baseCy - rg.height / 2f))
+                        else drawText(lay, color = lerp(baseText, selText, e), topLeft = Offset(cx - lay.size.width / 2f, baseCy - lay.size.height / 2f))
                     }
                 }
                 return@Canvas
@@ -1469,12 +1482,11 @@ internal fun BoxScope.PopupBubbles(
                     drawGlassRim(popupCache, pillRect, 0.30f, darkPopup, path)
                 }
                 val lay = layouts[i]
+                val rg = rasters[i]
+                val textColor = if ((neumorphPanel || solidPanel) && n == 1) baseText else lerp(baseText, selText, e)
                 scale(scale = r / selR, pivot = Offset(cx, cy)) {
-                    drawText(
-                        lay,
-                        color = if ((neumorphPanel || solidPanel) && n == 1) baseText else lerp(baseText, selText, e),
-                        topLeft = Offset(cx - lay.size.width / 2f, cy - lay.size.height / 2f)
-                    )
+                    if (rg != null && rasterKind != null) drawRaster(rg, rasterKind, textColor, Offset(cx - rg.width / 2f, cy - rg.height / 2f))
+                    else drawText(lay, color = textColor, topLeft = Offset(cx - lay.size.width / 2f, cy - lay.size.height / 2f))
                 }
             }
         }
