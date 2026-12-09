@@ -57,7 +57,7 @@ internal object RasterGlyphs {
     /** Width of [text] in the system font at [sizePx], as [grid] lays it out. */
     fun measure(text: String, sizePx: Float, weight: Int): Float = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).run {
         textSize = sizePx
-        typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(500, 800), false)
+        typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(400, 500), false)
         measureText(text)
     }
 
@@ -82,9 +82,11 @@ internal object RasterGlyphs {
             var lacks = false
             while (i < text.length) {
                 val cp = text.codePointAt(i)
-                // only letters and digits: marks and ZWJ have no glyph of their own, and emoji or
-                // arrows must stay in colour / the system font rather than turn into dots
-                if (Character.isLetterOrDigit(cp) && cp !in cmap) { lacks = true; break }
+                // letters, digits and vowel signs; ZWJ, emoji and arrows stay as they are
+                val t = Character.getType(cp)
+                // vowel signs (ා ෙ ි) are marks, not letters: a key showing one alone must be dotted too
+                val mark = t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt()
+                if ((Character.isLetterOrDigit(cp) || mark) && cp !in cmap) { lacks = true; break }
                 i += Character.charCount(cp)
             }
             lacks
@@ -92,55 +94,80 @@ internal object RasterGlyphs {
     }
 
     /**
-     * Grid for [text] at [sizePx]. The matrix font has a dot every 0.1 em; Sinhala needs more rows
-     * than Latin to stay readable, so the pitch is a bit finer than the font's own.
+     * Grid for [text] at [sizePx]. The matrix font has a dot every 0.1 em; Sinhala's loops need a finer
+     * grid (0.06 em) to stay open, otherwise ම, ඹ, බ fill in and look like blobs.
      */
     fun grid(kind: RasterKind, text: String, sizePx: Float, weight: Int, minPitch: Float): Grid {
         val key = "${kind.name}|$text|$sizePx|$weight|$minPitch"
         synchronized(grids) { grids[key]?.let { return it } }
-        val pitch = max(sizePx * (if (kind.round) 0.072f else 0.08f), minPitch)
+        val pitch = max(sizePx * PITCH_EM, minPitch)
+        // regular weight: bold strokes come out two dots wide and close the counters
         val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            textSize = sizePx
-            // thin system strokes fall between grid cells: draw a little bolder than asked
-            typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(500, 800), false)
+            textSize = sizePx * SS
+            typeface = AndroidTypeface.create(AndroidTypeface.DEFAULT, weight.coerceIn(400, 500), false)
         }
         val fm = paint.fontMetrics
-        val w = max(1f, paint.measureText(text))
-        val h = max(1f, fm.descent - fm.ascent)
+        val w = max(1f, paint.measureText(text) / SS)
+        val h = max(1f, (fm.descent - fm.ascent) / SS)
         val cols = ceil(w / pitch).toInt().coerceAtLeast(1)
         val rows = ceil(h / pitch).toInt().coerceAtLeast(1)
-        val bw = ceil(cols * pitch).toInt()
-        val bh = ceil(rows * pitch).toInt()
+        val padX = (cols * pitch - w) / 2f
+        val padY = (rows * pitch - h) / 2f
+        // drawn at SS× so every cell has enough pixels to tell a stroke through its centre from one grazing its edge
+        val p = pitch * SS
+        val bw = ceil(cols * p).toInt()
+        val bh = ceil(rows * p).toInt()
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ALPHA_8)
-        // centre the text inside the grid so the dots sit symmetrically around the letter
-        android.graphics.Canvas(bmp).drawText(text, (bw - w) / 2f, (bh - h) / 2f - fm.ascent, paint)
+        android.graphics.Canvas(bmp).drawText(text, padX * SS, padY * SS - fm.ascent, paint)
         val buf = ByteBuffer.allocate(bmp.rowBytes * bh)
         bmp.copyPixelsToBuffer(buf)
         bmp.recycle()
-        val bytes = buf.array()
-        val stride = bytes.size / bh
-        val out = ArrayList<Float>()
-        for (r in 0 until rows) {
-            val y0 = (r * pitch).toInt()
-            val y1 = ((r + 1) * pitch).toInt().coerceAtMost(bh)
-            for (c in 0 until cols) {
-                val x0 = (c * pitch).toInt()
-                val x1 = ((c + 1) * pitch).toInt().coerceAtMost(bw)
-                var sum = 0
-                var n = 0
-                for (y in y0 until y1) for (x in x0 until x1) {
-                    sum += bytes[y * stride + x].toInt() and 0xFF
-                    n++
-                }
-                if (n > 0 && sum >= n * 255 * 0.32f) {
-                    out += (c + 0.5f) * pitch - (bw - w) / 2f
-                    out += (r + 0.5f) * pitch - (bh - h) / 2f
-                }
-            }
+        val cells = sample(buf.array(), buf.capacity() / bh, bw, bh, p, cols, rows)
+        val out = FloatArray(cells.size)
+        for (i in cells.indices step 2) {
+            out[i] = (cells[i] + 0.5f) * pitch - padX
+            out[i + 1] = (cells[i + 1] + 0.5f) * pitch - padY
         }
-        val g = Grid(w, h, pitch, out.toFloatArray())
+        val g = Grid(w, h, pitch, out)
         synchronized(grids) { grids[key] = g }
         return g
+    }
+
+    private const val PITCH_EM = 0.06f
+    private const val SS = 2f
+    private const val THRESHOLD = 0.5f
+
+    /**
+     * Which cells get a dot: coverage weighted towards the cell centre (Gaussian, σ = 0.35 cell). A plain
+     * average lit both cells a stroke passed between, which doubled strokes and filled small loops.
+     * Returns (column, row) pairs.
+     */
+    internal fun sample(alpha: ByteArray, stride: Int, bw: Int, bh: Int, cell: Float, cols: Int, rows: Int): IntArray {
+        val out = ArrayList<Int>()
+        val sigma2 = 2f * (cell * 0.35f) * (cell * 0.35f)
+        for (r in 0 until rows) {
+            val y0 = (r * cell).toInt()
+            val y1 = ((r + 1) * cell).toInt().coerceAtMost(bh)
+            val cy = (r + 0.5f) * cell
+            for (c in 0 until cols) {
+                val x0 = (c * cell).toInt()
+                val x1 = ((c + 1) * cell).toInt().coerceAtMost(bw)
+                val cx = (c + 0.5f) * cell
+                var sum = 0f
+                var wsum = 0f
+                for (y in y0 until y1) {
+                    val dy = y + 0.5f - cy
+                    for (x in x0 until x1) {
+                        val dx = x + 0.5f - cx
+                        val wgt = kotlin.math.exp(-(dx * dx + dy * dy) / sigma2)
+                        sum += (alpha[y * stride + x].toInt() and 0xFF) * wgt
+                        wsum += wgt
+                    }
+                }
+                if (wsum > 0f && sum / (wsum * 255f) >= THRESHOLD) { out += c; out += r }
+            }
+        }
+        return out.toIntArray()
     }
 }
 
