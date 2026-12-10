@@ -1,8 +1,5 @@
 package com.expressive.keyboard
 
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -10,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
-import java.nio.LongBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.exp
 import kotlin.math.ln
@@ -24,19 +20,21 @@ import kotlin.math.max
  * возвращает логиты для всех 83 828 токенов словаря на позиции `[MASK]`.
  * Результат кэшируется по контексту, поэтому при наборе слова по буквам
  * переранжирование всех кандидатов Т9 и свайпа происходит мгновенно (< 0.1 мс).
+ *
+ * Модель и движок ONNX Runtime не входят в APK (иначе он весил бы ~78 МБ вместо ~11): они скачиваются
+ * наборами ai-model и ai-engine-<abi> (Packs.kt), когда включён переключатель «Нейросетевые подсказки».
  */
 object NeuralLM {
     private const val TAG = "NeuralLM"
-    private const val MODEL_ASSET = "ml/rubert_tiny2_mlm_int8.onnx"
-    private const val VOCAB_ASSET = "ml/rubert_tiny2_vocab.txt"
+    private const val MODEL_FILE = "ml/rubert_tiny2_mlm_int8.onnx"
+    private const val VOCAB_FILE = "ml/rubert_tiny2_vocab.txt"
     private const val MAX_CONTEXT_TOKENS = 20
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val loading = AtomicBoolean(false)
 
     @Volatile private var ready = false
-    @Volatile private var env: OrtEnvironment? = null
-    @Volatile private var session: OrtSession? = null
+    @Volatile private var model: MaskModel? = null
     @Volatile private var vocabToId: HashMap<String, Int> = HashMap()
     @Volatile private var lowerWordToId: HashMap<String, Int> = HashMap()
     @Volatile private var idToToken: Array<String> = emptyArray()
@@ -62,25 +60,22 @@ object NeuralLM {
 
     fun supports(lang: KeyboardLanguage): Boolean = lang.baseId == "ru" || lang.baseId == "en"
 
-    /** Фоновая инициализация при старте клавиатуры (без блокировки UI). */
+    /** Модель и движок скачаны — нейросеть можно включить. */
+    fun isInstalled(context: Context): Boolean =
+        Packs.file(context, MODEL_FILE) != null && Packs.file(context, VOCAB_FILE) != null && AiEngine.libDir(context) != null
+
+    /** Фоновая инициализация при старте клавиатуры (без блокировки UI). Без включённого переключателя и скачанных наборов — ничего. */
     fun ensureLoaded(context: Context) {
-        if (ready || !loading.compareAndSet(false, true)) return
         val app = context.applicationContext
+        cleanupLegacy(app)
+        if (!KeyboardPrefs.current(app).neuralPredictions || !isInstalled(app)) return
+        if (ready || !loading.compareAndSet(false, true)) return
         scope.launch {
             // Даём первому кадру клавиатуры открыться мгновенно, а затем быстро поднимаем 53 МБ ONNX в фоне
             kotlinx.coroutines.delay(900L)
             runCatching {
                 loadVocab(app)
-                val modelFile = extractModelFile(app)
-                val ortEnv = OrtEnvironment.getEnvironment()
-                val opts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2)
-                    setInterOpNumThreads(1)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-                }
-                val ortSession = ortEnv.createSession(modelFile.absolutePath, opts)
-                env = ortEnv
-                session = ortSession
+                model = AiEngine.open(app, Packs.file(app, MODEL_FILE)!!.absolutePath)
                 ready = true
                 Log.i(TAG, "NeuralLM loaded: vocab=${idToToken.size}, ruWords=${ruWordIds.size}, enWords=${enWordIds.size}")
             }.onFailure { e ->
@@ -90,20 +85,25 @@ object NeuralLM {
         }
     }
 
-    private fun extractModelFile(app: Context): File {
-        val dir = File(app.filesDir, "ml").apply { mkdirs() }
-        val target = File(dir, "rubert_tiny2_mlm_int8.onnx")
-        val assetLen = runCatching { app.assets.openFd(MODEL_ASSET).use { it.length } }.getOrDefault(-1L)
-        if (!target.exists() || (assetLen > 0 && target.length() != assetLen)) {
-            val tmp = File(dir, "rubert_tiny2_mlm_int8.onnx.tmp")
-            app.assets.open(MODEL_ASSET).use { input ->
-                tmp.outputStream().use { output -> input.copyTo(output, 65536) }
-            }
-            if (target.exists()) target.delete()
-            tmp.renameTo(target)
+    /** Выключить нейросеть и освободить память (переключатель выключен или наборы удалены). */
+    fun unload() {
+        if (!ready) return
+        ready = false
+        synchronized(inferLock) {
+            runCatching { model?.close() }
+            model = null
         }
-        return target
+        synchronized(logitCache) { logitCache.clear() }
+        loading.set(false)
     }
+
+    /** 11.6.0 копировал модель из APK в files/ml (54 МБ) — эта копия больше не нужна. */
+    private fun cleanupLegacy(app: Context) {
+        if (legacyChecked) return
+        legacyChecked = true
+        scope.launch { File(app.filesDir, "ml").deleteRecursively() }
+    }
+    @Volatile private var legacyChecked = false
 
     private fun loadVocab(app: Context) {
         val tokens = ArrayList<String>(84_000)
@@ -111,7 +111,7 @@ object NeuralLM {
         val lowerMap = HashMap<String, Int>(90_000)
         val ruIds = ArrayList<Int>(40_000)
         val enIds = ArrayList<Int>(20_000)
-        app.assets.open(VOCAB_ASSET).bufferedReader(Charsets.UTF_8).useLines { lines ->
+        Packs.file(app, VOCAB_FILE)!!.bufferedReader(Charsets.UTF_8).useLines { lines ->
             var idx = 0
             for (line in lines) {
                 tokens.add(line)
@@ -214,8 +214,7 @@ object NeuralLM {
         if (norm.isEmpty()) return null
         synchronized(logitCache) { logitCache[norm] }?.let { return it }
 
-        val s = session ?: return null
-        val e = env ?: return null
+        val m = model ?: return null
         val ctxIds = tokenize(norm)
         if (ctxIds.isEmpty()) return null
 
@@ -229,20 +228,7 @@ object NeuralLM {
         ids[seqLen - 1] = sepId.toLong()
 
         val logits: FloatArray = synchronized(inferLock) {
-            runCatching {
-                OnnxTensor.createTensor(e, LongBuffer.wrap(ids), longArrayOf(1L, seqLen.toLong())).use { tIds ->
-                    OnnxTensor.createTensor(e, LongBuffer.wrap(longArrayOf(maskPos.toLong())), longArrayOf(1L)).use { tMask ->
-                        s.run(mapOf("input_ids" to tIds, "mask_index" to tMask)).use { result ->
-                            val out = result[0].value
-                            when (out) {
-                                is Array<*> -> (out[0] as? FloatArray)?.copyOf()
-                                is FloatArray -> out.copyOf()
-                                else -> null
-                            }
-                        }
-                    }
-                }
-            }.getOrNull()
+            if (model !== m) null else runCatching { m.logits(ids, maskPos) }.getOrNull()
         } ?: return null
 
         // Считаем log-partition только по максимуму и топ-полосе для быстрой оценки log-вероятности
