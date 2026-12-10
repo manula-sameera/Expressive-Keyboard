@@ -21,9 +21,20 @@ val emojiPackStyles = listOf("twemoji", "noto", "blob", "openmoji")
 val packDirs = emojiPackStyles.map { "emoji/$it" }
 /** Отдельные файлы assets, уходящие в наборы (.txt сжимаются в XZ внутри архива). */
 val packFiles = listOf("dict/ru_bi.txt", "dict/ru_tri.txt", "dict/ru_more.txt")
-/** id набора → пути в assets (папки или файлы). */
+/**
+ * Нейросеть ruBERT-tiny2 (контекстные подсказки для русского и английского, ~54 МБ) и движок ONNX Runtime
+ * (~12 МБ .so) тоже не входят в APK: их скачивает переключатель «Нейросетевые подсказки» (NeuralLM.kt).
+ * Модель — общий набор "ai-model", движок — отдельный набор под каждую архитектуру ("ai-engine-<abi>").
+ */
+val aiModelFiles = listOf("ml/rubert_tiny2_mlm_int8.onnx", "ml/rubert_tiny2_vocab.txt")
+val onnxRuntimeVersion = "1.20.0"
+val aiAbis = listOf("arm64-v8a", "armeabi-v7a")
+val ortLibs = listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")
+/** id набора → пути в assets (папки или файлы). Пути ml/lib/… берутся из AAR ONNX Runtime (задача ortNativeLibs). */
 val packSpecs: Map<String, List<String>> =
-    emojiPackStyles.associate { "emoji-$it" to listOf("emoji/$it") } + mapOf("dict-ru" to packFiles)
+    emojiPackStyles.associate { "emoji-$it" to listOf("emoji/$it") } + mapOf("dict-ru" to packFiles) +
+        mapOf("ai-model" to aiModelFiles) +
+        aiAbis.associate { abi -> "ai-engine-$abi" to ortLibs.map { "ml/lib/$abi/$it" } }
 
 
 android {
@@ -136,6 +147,7 @@ android {
         // скачиваемые наборы (стили эмодзи, большой русский словарь) в APK не входят — см. packAssets
         ignoreAssetsPatterns += packDirs.map { "!" + it.substringAfterLast('/') }
         ignoreAssetsPatterns += packFiles.map { "!" + it.substringAfterLast('/') }
+        ignoreAssetsPatterns += aiModelFiles.map { "!" + it.substringAfterLast('/') }
         // .xz уже сжат: в APK хранится как есть, без лишнего deflate и с быстрым чтением
         noCompress += "xz"
         // модели нейросетей читаются напрямую из APK, без распаковки
@@ -162,6 +174,8 @@ android {
             excludes += "org/mozilla/javascript/resources/Messages_fr.properties"
         }
         jniLibs {
+            // движок ONNX Runtime скачивается набором ai-engine-<abi>, в APK остаются только его классы
+            excludes += ortLibs.map { "**/$it" }
             // .so хранятся в APK сжатыми: скачивать меньше (QuickJS сжимается вдвое)
             useLegacyPackaging = true
         }
@@ -192,6 +206,8 @@ abstract class PackAssets : DefaultTask() {
     @get:Input abstract val specs: MapProperty<String, List<String>>
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val assetsRoot: DirectoryProperty
+    /** Второй корень для файлов, которых нет в assets (библиотеки ONNX Runtime из AAR). */
+    @get:Internal abstract val extraRoot: DirectoryProperty
     @get:OutputDirectory abstract val manifestDir: DirectoryProperty
     @get:OutputDirectory abstract val zipDir: DirectoryProperty
 
@@ -205,7 +221,7 @@ abstract class PackAssets : DefaultTask() {
         val entries = ArrayList<String>()
         for ((id, paths) in specs.get().toSortedMap()) {
             val files = paths.flatMap { p ->
-                val f = File(root, p)
+                val f = File(root, p).takeIf { it.exists() } ?: File(extraRoot.get().asFile, p)
                 if (f.isDirectory) f.walkTopDown().filter { it.isFile }.toList() else listOf(f)
             }.sortedBy { it.relativeTo(root).invariantSeparatorsPath }
             val tmp = File(zips, "$id.tmp")
@@ -214,7 +230,8 @@ abstract class PackAssets : DefaultTask() {
                 for (f in files) {
                     var name = f.relativeTo(root).invariantSeparatorsPath
                     var bytes = f.readBytes()
-                    if (f.extension == "txt" && f.length() > 32 * 1024) {
+                    // большие тексты, модели и библиотеки сжимаются XZ; Packs.install распаковывает ml/*.xz обратно
+                    if ((f.extension == "txt" && f.length() > 32 * 1024) || f.extension == "onnx" || f.extension == "so") {
                         val bo = ByteArrayOutputStream()
                         org.tukaani.xz.XZOutputStream(bo, options, org.tukaani.xz.XZ.CHECK_CRC32).use { it.write(bytes) }
                         bytes = bo.toByteArray()
@@ -245,10 +262,24 @@ abstract class PackAssets : DefaultTask() {
     }
 }
 
+// .so движка ONNX Runtime достаются из его AAR и раскладываются как ml/lib/<abi>/ для наборов ai-engine-<abi>
+val ortNative: Configuration by configurations.creating { isTransitive = false }
+dependencies { ortNative("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntimeVersion@aar") }
+val ortNativeLibs = tasks.register<Sync>("ortNativeLibs") {
+    from({ zipTree(ortNative.singleFile) }) {
+        include(aiAbis.flatMap { abi -> ortLibs.map { "jni/$abi/$it" } })
+        eachFile { path = "ml/lib/" + path.removePrefix("jni/") }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("ortNative"))
+}
+
 val packAssets = tasks.register<PackAssets>("packAssets") {
     specs.set(packSpecs)
-    sources.from(packSpecs.values.flatten().map { file("src/main/assets/$it") })
+    sources.from(packSpecs.values.flatten().map { file("src/main/assets/$it") }.filter { it.exists() })
+    sources.from(ortNativeLibs)
     assetsRoot.set(layout.projectDirectory.dir("src/main/assets"))
+    extraRoot.set(layout.buildDirectory.dir("ortNative"))
     manifestDir.set(layout.buildDirectory.dir("generated/packManifest"))
     zipDir.set(layout.buildDirectory.dir("packs"))
 }
@@ -433,7 +464,7 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 
     // Локальный нейросетевой движок ONNX Runtime для T9 (ruBERT-tiny2 INT8: русский + английский)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntimeVersion")
 
     testImplementation("junit:junit:4.13.2")
 }

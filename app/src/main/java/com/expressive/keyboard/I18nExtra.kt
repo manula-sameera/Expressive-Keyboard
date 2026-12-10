@@ -4,6 +4,10 @@ package com.expressive.keyboard
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
     // скачиваемые наборы (Packs.kt)
+    "Нейросетевые подсказки" to "Neural predictions",
+    "Недоступно на этом телефоне" to "Not available on this phone",
+    "Русский и английский · скачано" to "Russian and English · downloaded",
+    "Русский и английский · скачать {0}" to "Russian and English · download {0}",
     "Набор не найден" to "Pack not found",
     "Файл повреждён" to "The file is damaged",
     "{0} МБ" to "{0} MB",
@@ -706,6 +710,10 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
     // скачиваемые наборы (Packs.kt)
+    "Нейросетевые подсказки" to "Predicciones neuronales",
+    "Недоступно на этом телефоне" to "No disponible en este teléfono",
+    "Русский и английский · скачано" to "Ruso e inglés · descargado",
+    "Русский и английский · скачать {0}" to "Ruso e inglés · descargar {0}",
     "Набор не найден" to "Paquete no encontrado",
     "Файл повреждён" to "El archivo está dañado",
     "{0} МБ" to "{0} MB",

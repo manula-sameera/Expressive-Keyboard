@@ -163,6 +163,7 @@ object SettingsSearch {
         add(SettingsPage.LANGUAGES, "Бенгальский (фонетический)", "bangla bengali phonetic avro amar আমার бенгальский фонетический", target = "Добавить язык")
         add(SettingsPage.LANGUAGES, "Раскладка языка", "своя раскладка qwerty йцукен layout", target = "Включённые языки")
         add(SettingsPage.LANGUAGES, "Скачивать словарь автоматически", "словари загрузка dictionary download")
+        add(SettingsPage.LANGUAGES, "Нейросетевые подсказки", "нейросеть ии ai neural bert onnx predictions")
         add(SettingsPage.LANGUAGES, "Китайский (пиньинь)", "китайский pinyin zh", target = "Добавить язык")
         add(SettingsPage.LANGUAGES, "Японский (ромадзи → кана)", "японский romaji kana ja", target = "Добавить язык")
         add(SettingsPage.MY_WORDS, "Мой словарь", "свои слова добавить слово диакритика загрузить словарь my words", target = "")

@@ -25,3 +25,7 @@
 -dontwarn jdk.dynalink.**
 -dontwarn java.awt.**
 -dontwarn javax.swing.**
+
+# Нейросеть запускается из отдельного загрузчика классов (AiEngine.kt): класс ищется по имени
+-keep class com.expressive.keyboard.ort.** { *; }
+-keep interface com.expressive.keyboard.MaskModel { *; }

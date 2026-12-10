@@ -280,11 +280,53 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
         ToggleItem(Icons.Rounded.CloudDownload, "Скачивать словарь автоматически", "При добавлении языка и при первом наборе на нём", settings.dictAutoDownload) {
             KeyboardPrefs.edit(context) { putBoolean("dict_auto_download", it) }
         }
+        NeuralToggle(settings)
     }
     enabled.firstOrNull { it.id == layoutFor }?.let { lang -> LangLayoutDialog(lang) { layoutFor = null } }
 }
 
 private const val LANGS_PREVIEW = 12
+
+/**
+ * Нейросетевые подсказки (ruBERT-tiny2, только русский и английский). Модель и движок не входят в APK:
+ * включение скачивает наборы ai-model и ai-engine-<abi>, выключение удаляет их и освобождает место.
+ */
+@Composable
+private fun NeuralToggle(settings: KeyboardSettings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    @Suppress("UNUSED_VARIABLE") val packs = Packs.version
+    val ids = Packs.aiPacks(context)
+    val available = Packs.aiEngine(context) != null && Packs.pack(context, Packs.AI_MODEL) != null
+    val progress = ids.mapNotNull { Packs.progress[it] }
+    val error = ids.firstNotNullOfOrNull { Packs.errors[it] }
+    val size = ids.sumOf { Packs.pack(context, it)?.size ?: 0L }
+    val subtitle = when {
+        !available -> tr("Недоступно на этом телефоне")
+        progress.isNotEmpty() -> tr("Загрузка {0}%", (progress.average() * 100).toInt())
+        error != null -> tr("Ошибка: {0}", error)
+        settings.neuralPredictions && NeuralLM.isInstalled(context) -> tr("Русский и английский · скачано")
+        else -> tr("Русский и английский · скачать {0}", Packs.sizeLabel(size))
+    }
+    ToggleItem(Icons.Rounded.AutoAwesome, "Нейросетевые подсказки", subtitle, settings.neuralPredictions && available) { on ->
+        if (!available) return@ToggleItem
+        KeyboardPrefs.edit(context) { putBoolean("neural_predictions", on) }
+        if (on) scope.launch {
+            for (id in ids) {
+                if (Packs.isCurrent(context, id)) continue
+                val r = Packs.install(context, id)
+                if (r.isFailure) {
+                    Toast.makeText(context, tr("Не удалось скачать: {0}", r.exceptionOrNull()?.message), Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+            }
+            NeuralLM.ensureLoaded(context)
+        } else {
+            NeuralLM.unload()
+            ids.forEach { Packs.delete(context, it) }
+        }
+    }
+}
 
 private fun dictState(context: Context, lang: KeyboardLanguage, status: Map<String, String>, enabled: Boolean = true): String {
     if (lang.composer == Composer.PINYIN) return tr("Встроенный словарь пиньиня — 40 000 слов")
