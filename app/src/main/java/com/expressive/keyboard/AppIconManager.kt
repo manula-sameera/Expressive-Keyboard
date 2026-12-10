@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,14 +66,68 @@ internal object AppIcons {
         pm.getComponentEnabledSetting(ComponentName(pkg, option.aliasClass))
     }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
 
-    /** Текущая активная иконка по состоянию PackageManager. */
+    private const val PREFS = "app_icon"
+    private const val KEY_CHOSEN = "chosen"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Включён ли alias с учётом значения из манифеста (DEFAULT включён, CLASSIC — нет). */
+    private fun isOn(pm: PackageManager, pkg: String, option: AppIconOption): Boolean =
+        when (stateOf(pm, pkg, option)) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> option == AppIconOption.DEFAULT
+            else -> false
+        }
+
+    /** Значок скрыт: ни один launcher-alias не включён. */
+    fun isHidden(context: Context): Boolean {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        return AppIconOption.entries.none { isOn(pm, pkg, it) }
+    }
+
+    /** Текущая иконка; если значок скрыт — та, что была выбрана перед скрытием. */
     fun current(context: Context): AppIconOption {
         val pm = context.packageManager
         val pkg = context.packageName
         for (option in AppIconOption.entries) {
             if (stateOf(pm, pkg, option) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return option
         }
+        if (isHidden(context)) return AppIconOption.fromId(prefs(context).getString(KEY_CHOSEN, null).orEmpty())
         return AppIconOption.DEFAULT
+    }
+
+    /** Запоминает выбранную иконку, пока значок скрыт: она вернётся при показе. */
+    fun rememberChoice(context: Context, option: AppIconOption) {
+        prefs(context).edit().putString(KEY_CHOSEN, option.id).apply()
+    }
+
+    /**
+     * Скрывает или возвращает значок на рабочем столе. MainActivity остаётся доступной
+     * как settingsActivity клавиатуры (Android → Экранная клавиатура → Expressive Keyboard).
+     */
+    fun setHidden(context: Context, hidden: Boolean): Result<Unit> = runCatching {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        if (hidden) {
+            rememberChoice(context, current(context))
+            AppIconOption.entries.forEach { opt ->
+                pm.setComponentEnabledSetting(
+                    ComponentName(pkg, opt.aliasClass),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        } else {
+            val target = AppIconOption.fromId(prefs(context).getString(KEY_CHOSEN, null).orEmpty())
+            pm.setComponentEnabledSetting(
+                ComponentName(pkg, target.aliasClass),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+    }.onFailure { e ->
+        Log.e("AppIcons", "Failed to change app icon visibility", e)
     }
 
     /**
@@ -137,6 +192,7 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current
     var active by remember { mutableStateOf(AppIcons.current(context)) }
+    var hidden by remember { mutableStateOf(AppIcons.isHidden(context)) }
     val previewPx = with(density) { 64.dp.roundToPx() }.coerceAtLeast(128)
 
     GroupItem(searchKey = "Иконка приложения") {
@@ -182,7 +238,12 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
                             .background(tileBg)
                             .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(tileCorner))
                             .clickable {
-                                if (active != option) {
+                                if (active != option && hidden) {
+                                    // Значок скрыт: только запоминаем выбор, он применится при показе
+                                    HapticsEngine.tick(context, view, settings)
+                                    AppIcons.rememberChoice(context.applicationContext, option)
+                                    active = option
+                                } else if (active != option) {
                                     HapticsEngine.tick(context, view, settings)
                                     val appCtx = context.applicationContext
                                     val act = context as? Activity
@@ -259,5 +320,26 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
                 }
             }
         }
+    }
+    ToggleItem(
+        Icons.Rounded.VisibilityOff,
+        "Скрыть значок приложения",
+        "Убрать значок с рабочего стола. Настройки открываются из настроек клавиатуры Android",
+        hidden
+    ) { hide ->
+        HapticsEngine.tick(context, view, settings)
+        val appCtx = context.applicationContext
+        AppIcons.setHidden(appCtx, hide)
+            .onSuccess {
+                hidden = hide
+                Toast.makeText(
+                    appCtx,
+                    tr(if (hide) "Значок скрыт. Откройте настройки через Android → Экранная клавиатура" else "Значок снова на рабочем столе"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .onFailure {
+                Toast.makeText(appCtx, tr("Не удалось сменить иконку"), Toast.LENGTH_SHORT).show()
+            }
     }
 }

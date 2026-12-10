@@ -189,7 +189,23 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Новое сокращение" to "New shortcut",
     "Сокращение" to "Shortcut",
     "Полный текст" to "Full text",
-    "Уже еду!" to "On my way!"
+    "Уже еду!" to "On my way!",
+    // встроенные темы: настройки и описания
+    "Начертание шрифта" to "Font style",
+    "Обычный (Regular)" to "Regular",
+    "Капитель (SC)" to "Small caps (SC)",
+    "Красные кнопки шапки" to "Red header buttons",
+    "Строго по гайдлайнам Nothing OS: чистый монохром (#000000 OLED / #C9C9C9), клавиши #1B1B1D и #F2F2F2, сигнальный красный #D71921 для акцентов и нажатия, матричный шрифт MatrixMonoPrint." to "Strictly by the Nothing OS guidelines: pure monochrome (#000000 OLED / #C9C9C9), #1B1B1D and #F2F2F2 keys, signal red #D71921 for accents and presses, MatrixMonoPrint dot-matrix font.",
+    "Стиль стекла" to "Glass style",
+    "Мягкое стекло" to "Soft glass",
+    "Apple Liquid Glass в стиле iOS 26: глубокое размытие фона, единый цвет всех клавиш, синий Enter и активный Shift (#0088FF), шрифт Inter и жирные иконки Phosphor." to "Apple Liquid Glass in the iOS 26 style: deep background blur, one color for all keys, blue Enter and active Shift (#0088FF), Inter font and bold Phosphor icons.",
+    "Тёмный сливовый фон с мягким розово-фиолетовым неоновым свечением, сиреневые клавиши с тонкими светящимися контурами, фиолетовый Shift и Enter, шрифт Tektur." to "Dark plum background with a soft pink-violet neon glow, lilac keys with thin glowing outlines, violet Shift and Enter, Tektur font.",
+    "Настоящий Soft UI по гайдлайнам: единый матовый материал, двойной свет 135°, честное вдавливание с внутренними тенями, углублённая строка подсказок и высокий контраст WCAG." to "True Soft UI by the guidelines: one matte material, dual light at 135°, real pressed-in keys with inner shadows, a recessed suggestion bar and high WCAG contrast.",
+    // скрытие значка
+    "Скрыть значок приложения" to "Hide app icon",
+    "Убрать значок с рабочего стола. Настройки открываются из настроек клавиатуры Android" to "Remove the icon from the home screen. Settings stay reachable from Android keyboard settings",
+    "Значок скрыт. Откройте настройки через Android → Экранная клавиатура" to "Icon hidden. Open settings via Android → On-screen keyboard",
+    "Значок снова на рабочем столе" to "Icon is back on the home screen"
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
@@ -358,5 +374,19 @@ internal val ES_EXTRA: Map<String, String> = hashMapOf(
     "Новое сокращение" to "Nuevo atajo",
     "Сокращение" to "Atajo",
     "Полный текст" to "Texto completo",
-    "Уже еду!" to "¡Ya voy!"
+    "Уже еду!" to "¡Ya voy!",
+    "Начертание шрифта" to "Estilo de fuente",
+    "Обычный (Regular)" to "Normal (Regular)",
+    "Капитель (SC)" to "Versalitas (SC)",
+    "Красные кнопки шапки" to "Botones rojos de la barra",
+    "Строго по гайдлайнам Nothing OS: чистый монохром (#000000 OLED / #C9C9C9), клавиши #1B1B1D и #F2F2F2, сигнальный красный #D71921 для акцентов и нажатия, матричный шрифт MatrixMonoPrint." to "Fiel a las pautas de Nothing OS: monocromo puro (#000000 OLED / #C9C9C9), teclas #1B1B1D y #F2F2F2, rojo señal #D71921 para acentos y pulsaciones, fuente matricial MatrixMonoPrint.",
+    "Стиль стекла" to "Estilo del cristal",
+    "Мягкое стекло" to "Cristal suave",
+    "Apple Liquid Glass в стиле iOS 26: глубокое размытие фона, единый цвет всех клавиш, синий Enter и активный Shift (#0088FF), шрифт Inter и жирные иконки Phosphor." to "Apple Liquid Glass al estilo de iOS 26: desenfoque profundo del fondo, un color para todas las teclas, Enter y Shift activo en azul (#0088FF), fuente Inter e iconos Phosphor en negrita.",
+    "Тёмный сливовый фон с мягким розово-фиолетовым неоновым свечением, сиреневые клавиши с тонкими светящимися контурами, фиолетовый Shift и Enter, шрифт Tektur." to "Fondo ciruela oscuro con un suave brillo neón rosa violeta, teclas lila con finos contornos luminosos, Shift y Enter violetas, fuente Tektur.",
+    "Настоящий Soft UI по гайдлайнам: единый матовый материал, двойной свет 135°, честное вдавливание с внутренними тенями, углублённая строка подсказок и высокий контраст WCAG." to "Soft UI auténtico según las pautas: un único material mate, doble luz a 135°, hundimiento real con sombras internas, barra de sugerencias rebajada y alto contraste WCAG.",
+    "Скрыть значок приложения" to "Ocultar icono de la app",
+    "Убрать значок с рабочего стола. Настройки открываются из настроек клавиатуры Android" to "Quita el icono de la pantalla de inicio. Los ajustes siguen en los ajustes de teclado de Android",
+    "Значок скрыт. Откройте настройки через Android → Экранная клавиатура" to "Icono oculto. Abre los ajustes en Android → Teclado en pantalla",
+    "Значок снова на рабочем столе" to "El icono vuelve a la pantalla de inicio"
 )

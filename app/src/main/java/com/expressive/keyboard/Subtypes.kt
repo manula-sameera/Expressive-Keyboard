@@ -19,6 +19,7 @@ import android.view.inputmethod.InputMethodSubtype
 
 object Subtypes {
     private const val EXTRA = "lang="
+    private const val SUBTYPES_VERSION = "v2;"
     /** Подтипы, статически объявленные в method.xml: для них дополнительные не нужны. */
     private val DECLARED = setOf(
         "ru_RU", "en_US", "en_GB", "uk_UA", "be_BY", "kk_KZ",
@@ -64,7 +65,8 @@ object Subtypes {
             .setIsAuxiliary(false)
             .setIsAsciiCapable(lang.rows.flatten().any { s -> s.any { it in 'a'..'z' } })
             .setSubtypeId(("subtype:" + lang.id).hashCode())
-        if (Build.VERSION.SDK_INT >= 34) b.setSubtypeNameOverride(lang.title)
+        // Имя в системных настройках — на самом языке (как у статических подтипов), а не внутреннее русское название
+        if (Build.VERSION.SDK_INT >= 34) b.setSubtypeNameOverride(lang.spaceLabel.ifBlank { tr(lang.title) })
         return b.build()
     }
 
@@ -75,7 +77,8 @@ object Subtypes {
      */
     fun register(context: Context, languages: List<KeyboardLanguage>) {
         val extra = languages.filter { it.locale.isNotBlank() && localeOf(it) !in DECLARED }
-        val signature = extra.joinToString(",") { it.id + "/" + it.locale }
+        // Префикс версии: при смене того, как строятся подтипы (например, их имени), система получает их заново
+        val signature = SUBTYPES_VERSION + extra.joinToString(",") { it.id + "/" + it.locale }
         runCatching {
             val currentInfo = ownInfo(context, forceRefresh = signature != registeredFor)
             val existingExtras = currentInfo?.let(::subtypes)
@@ -83,12 +86,12 @@ object Subtypes {
                 ?.toSet()
                 .orEmpty()
             val expectedExtras = extra.map { EXTRA + it.id }.toSet()
-            val needsUpdate = existingExtras != expectedExtras
+            val prefs = context.getSharedPreferences(WordPredictorEngine.DATA_PREFS, Context.MODE_PRIVATE)
+            val needsUpdate = existingExtras != expectedExtras || prefs.getString("subtypes", null) != signature
             if (needsUpdate) {
                 @Suppress("DEPRECATION")
                 imm(context)?.setAdditionalInputMethodSubtypes(imeId(context), extra.map(::build).toTypedArray())
-                context.getSharedPreferences(WordPredictorEngine.DATA_PREFS, Context.MODE_PRIVATE)
-                    .edit().putString("subtypes", signature).apply()
+                prefs.edit().putString("subtypes", signature).apply()
                 info = null
             }
             registeredFor = signature
