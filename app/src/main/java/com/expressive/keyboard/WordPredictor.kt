@@ -1215,6 +1215,28 @@ object WordPredictorEngine {
         return d
     }
 
+    /** Словарь языка для Singlish: место слова (выученные — как частые) и проверка префикса; null — словарь не загружен. */
+    fun singlishLexicon(lang: KeyboardLanguage): SinglishInput.Lexicon? {
+        val d = dictFor(lang) ?: return null
+        if (d.size < 3000) return null
+        return object : SinglishInput.Lexicon {
+            override fun rank(word: String): Int = if (learned(lang, word)) 0 else d.rankOf(word)
+            override fun hasPrefix(prefix: String): Boolean {
+                val sorted = d.sorted
+                var lo = 0
+                var hi = sorted.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (sorted[mid] < prefix) lo = mid + 1 else hi = mid
+                }
+                return lo < sorted.size && sorted[lo].startsWith(prefix)
+            }
+        }
+    }
+
+    /** Самые частые слова, начинающиеся с [prefix] (для Singlish, где префикс уже переведён в сингальский). */
+    fun completionsFor(lang: KeyboardLanguage, prefix: String, limit: Int): List<String> = completions(prefix, lang, limit)
+
     /** Есть ли полноценный словарь (а не только пара сотен слов-затравок). */
     fun hasDictionary(lang: KeyboardLanguage): Boolean = (dicts[lang.dict ?: lang.id]?.size ?: 0) >= 3000
 
