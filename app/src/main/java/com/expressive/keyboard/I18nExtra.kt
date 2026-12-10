@@ -206,7 +206,21 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
     "Скрыть значок приложения" to "Hide app icon",
     "Убрать значок с рабочего стола. Настройки открываются из настроек клавиатуры Android" to "Remove the icon from the home screen. Settings stay reachable from Android keyboard settings",
     "Значок скрыт. Откройте настройки через Android → Экранная клавиатура" to "Icon hidden. Open settings via Android → On-screen keyboard",
-    "Значок снова на рабочем столе" to "Icon is back on the home screen"
+    "Значок снова на рабочем столе" to "Icon is back on the home screen",
+    // сезонные эффекты
+    "Сезонные эффекты" to "Seasonal effects",
+    "Снег, лепестки, фонарики или дождь над клавишами. Выключаются в режиме энергосбережения" to "Snow, petals, lanterns or rain over the keys. Turned off in Battery Saver",
+    "Сезон" to "Season",
+    "Сейчас нет сезона — эффект появится в декабре, апреле и мае" to "No season right now. The effect appears in December, April and May",
+    "Автоматически по дате" to "Automatic (by date)",
+    "Рождество: снег" to "Christmas: snow",
+    "Авурудху: лепестки эрабаду" to "Sinhala & Tamil New Year: erabadu petals",
+    "Весак: фонарики" to "Vesak: lanterns",
+    "Муссон: дождь" to "Monsoon: rain",
+    "Плотность" to "Density",
+    "Мало" to "Low",
+    "Средне" to "Medium",
+    "Много" to "High"
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
@@ -390,5 +404,19 @@ internal val ES_EXTRA: Map<String, String> = hashMapOf(
     "Скрыть значок приложения" to "Ocultar icono de la app",
     "Убрать значок с рабочего стола. Настройки открываются из настроек клавиатуры Android" to "Quita el icono de la pantalla de inicio. Los ajustes siguen en los ajustes de teclado de Android",
     "Значок скрыт. Откройте настройки через Android → Экранная клавиатура" to "Icono oculto. Abre los ajustes en Android → Teclado en pantalla",
-    "Значок снова на рабочем столе" to "El icono vuelve a la pantalla de inicio"
+    "Значок снова на рабочем столе" to "El icono vuelve a la pantalla de inicio",
+    // сезонные эффекты
+    "Сезонные эффекты" to "Efectos de temporada",
+    "Снег, лепестки, фонарики или дождь над клавишами. Выключаются в режиме энергосбережения" to "Nieve, pétalos, farolillos o lluvia sobre las teclas. Se desactivan en ahorro de batería",
+    "Сезон" to "Temporada",
+    "Сейчас нет сезона — эффект появится в декабре, апреле и мае" to "Ahora no hay temporada. El efecto aparece en diciembre, abril y mayo",
+    "Автоматически по дате" to "Automático (por fecha)",
+    "Рождество: снег" to "Navidad: nieve",
+    "Авурудху: лепестки эрабаду" to "Año Nuevo cingalés y tamil: pétalos de erabadu",
+    "Весак: фонарики" to "Vesak: farolillos",
+    "Муссон: дождь" to "Monzón: lluvia",
+    "Плотность" to "Densidad",
+    "Мало" to "Baja",
+    "Средне" to "Media",
+    "Много" to "Alta"
 )
