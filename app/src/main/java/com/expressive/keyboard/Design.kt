@@ -75,7 +75,12 @@ enum class DesignStyle(
     NEUMORPH("NEUMORPH", "Неоморфизм", "Мягкие выпуклые клавиши из материала фона", "builtin.neumorph", ExpressiveShapePreset.CIRCLE, "ROUNDED", 14f, 600),
     MINECRAFT("MINECRAFT", "Minecraft", "Каменные кнопки из пикселей, земля, пиксельный шрифт и зелёный Enter", "builtin.minecraft", ExpressiveShapePreset.CIRCLE, "SYSTEM", 0f, 500),
     SAMSUNG("SAMSUNG", "Samsung One UI", "Плоские светлые клавиши и синий акцент, как у клавиатуры Samsung", "builtin.samsung", ExpressiveShapePreset.CIRCLE, "SYSTEM", 9f, 400),
-    NOTHING("NOTHING", "Nothing", "Монохром, матричный шрифт MatrixMonoPrint и красный акцент Nothing", "builtin.nothing", ExpressiveShapePreset.CIRCLE, "MATRIX", 10f, 400);
+    NOTHING("NOTHING", "Nothing", "Монохром, матричный шрифт MatrixMonoPrint и красный акцент Nothing", "builtin.nothing", ExpressiveShapePreset.CIRCLE, "MATRIX", 10f, 400),
+    FLUENT("FLUENT", "Fluent · Microsoft", "Фон Mica, тонкие контуры и синий акцент Windows 11", "builtin.fluent", ExpressiveShapePreset.CIRCLE, "SYSTEM", 4f, 400),
+    HYPEROS("HYPEROS", "HyperOS · Xiaomi", "Мягкие клавиши с крупным скруглением и синий акцент Xiaomi", "builtin.hyperos", ExpressiveShapePreset.CIRCLE, "SYSTEM", 12f, 400),
+    OXYGENOS("OXYGENOS", "OxygenOS · OnePlus", "Графитовые клавиши и фирменный красный Enter OnePlus", "builtin.oxygenos", ExpressiveShapePreset.CIRCLE, "SYSTEM", 9f, 400),
+    CEYLON_TEA("CEYLON_TEA", "Цейлонский чай", "Кремовые клавиши, чайный зелёный и золотой Enter", "builtin.ceylon-tea", ExpressiveShapePreset.CIRCLE, "SYSTEM", 8f, 500),
+    PERAHERA("PERAHERA", "Перахера", "Бордовый и золото, тёплые огни праздничного шествия", "builtin.perahera", ExpressiveShapePreset.CIRCLE, "SERIF", 8f, 500);
 
     fun apply(context: Context) {
         if (skin.isNotEmpty() && !PluginRepository.isEnabled(skin)) PluginRepository.setEnabled(context, skin, true)
