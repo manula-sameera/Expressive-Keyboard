@@ -139,19 +139,20 @@ import kotlin.math.sqrt
 // ============================================================================
 
 enum class HapticMode(val id: String, val title: String) {
+    SYSTEM("SYSTEM", "Системный отклик"),
     CLICK("CLICK", "Клик"),
     TICK("TICK", "Тик"),
     HEAVY("HEAVY", "Сильный"),
     CUSTOM("CUSTOM", "Свой");
 
     companion object {
-        fun fromId(id: String): HapticMode = entries.firstOrNull { it.id == id } ?: CUSTOM
+        fun fromId(id: String): HapticMode = entries.firstOrNull { it.id == id } ?: SYSTEM
     }
 }
 
-internal val BOTTOM_OFFSET_RANGE = -80f..64f
-internal const val BOTTOM_OFFSET_BASE_GAP_DP = 16f
-private const val DEFAULT_BOTTOM_OFFSET_DP = -12f
+internal val BOTTOM_OFFSET_RANGE = -48f..64f
+internal const val BOTTOM_OFFSET_BASE_GAP_DP = 8f
+private const val DEFAULT_BOTTOM_OFFSET_DP = -8f
 
 @Immutable
 data class KeyboardSettings(
@@ -159,6 +160,7 @@ data class KeyboardSettings(
     val keyHeightDp: Float = 54f,
     val headerHeightDp: Float = 48f,                // толщина верхней панели
     val cornerRadiusDp: Float = 16f,
+    val cornerRadiusUser: Boolean = false,
     val keySpacingDp: Float = 5f,
     val rowSpacingDp: Float = 8f,
     val bottomOffsetDp: Float = DEFAULT_BOTTOM_OFFSET_DP,
@@ -172,7 +174,7 @@ data class KeyboardSettings(
     val autoCorrect: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val hapticMode: String = HapticMode.CUSTOM.id,
+    val hapticMode: String = HapticMode.SYSTEM.id,
     val vibrationMs: Float = 16f,
     val vibrationAmplitude: Float = 135f,
     val vibrateOnRelease: Boolean = false,
@@ -183,6 +185,8 @@ data class KeyboardSettings(
     val enterHoldMs: Float = 550f,
     val flickSensitivity: Float = 0.5f,
     val fontStyle: String = "ROUNDED",
+    val fontStyleExplicit: Boolean = fontStyle != "ROUNDED",
+    val fontStyleUser: Boolean = false,
     val customFontName: String = "",
     val customFontVersion: Long = 0L,
     // --- цвета ---
@@ -240,7 +244,8 @@ data class KeyboardSettings(
     val glassMerge: Boolean = false,
     /** Бирманский: ေ и ြ набираются перед согласной, как на экране, а в поле попадают в порядке Unicode. */
     val myanmarVisual: Boolean = true,
-    val sinhalaVisual: Boolean = true,              // сингальский: ෙ и ෛ печатают до согласной
+    /** Сингальский: ෙ и ෛ набираются перед согласной, как на машинке Wijesekara. */
+    val sinhalaVisual: Boolean = true,
     val showSuggestions: Boolean = true,
     val emojiSuggestions: Boolean = true,
     val inlineCalculator: Boolean = true,
@@ -257,6 +262,8 @@ data class KeyboardSettings(
     val showGlobeKey: Boolean = true,
     val pressAnimation: Float = 1f,               // 0 = без анимации нажатия
     val panelAnimations: Boolean = true,
+    val animOpen: String = "NONE",
+    val openAnimation: Boolean = animOpen != "NONE",
     /** Когда работает энергосбережение: SYSTEM — вместе с системой, ALWAYS — всегда, NEVER — никогда. */
     val ecoWhen: String = "SYSTEM",
     /** Что выключает энергосбережение. */
@@ -291,7 +298,7 @@ data class KeyboardSettings(
     /** Удержание кнопки панели функций: PIN — закрепить панель над подсказками | EDIT_BAR — панель редактирования. */
     val toolsLongPress: String = "PIN",
     /** Размытие приложения под клавиатурой: THEME — как в оформлении | ON | OFF. По умолчанию выключено: оно греет телефон. */
-    val windowBlur: String = "OFF",
+    val windowBlur: String = "THEME",
     /** Сила размытия, dp. */
     val windowBlurDp: Float = 32f,
     /** Сезонные эффекты над клавишами: снег, лепестки, фонарики, дождь. По умолчанию выключены. */
@@ -314,10 +321,13 @@ data class KeyboardSettings(
     val clipboardCompactOffer: String = "OFF",
     val clipboardPinnedTop: Boolean = true,
     val clipboardHideOnType: Boolean = false,
+    val clipboardQuickPaste: Boolean = false,
     val classicSettingsUi: Boolean = false,
     val showKeyboardPreview: Boolean = false,
     /** Новые скриншоты сами попадают в буфер (нужен доступ к фото). */
     val clipScreenshots: Boolean = true,
+    /** Пользователь закрыл подсказку про доступ к фото в буфере — больше не показываем. */
+    val clipScreenshotsBannerDismissed: Boolean = false,
     val soundVolume: Float = 0.6f,
     val giphyKey: String = "",
     /** Свой ключ KLIPY (бесплатный, замена Tenor). */
@@ -350,6 +360,8 @@ data class KeyboardSettings(
     val customSoundVersion: Long = 0L,
     /** Звук нажатия: SYSTEM | SOFT | BUBBLE | WOOD | MECHANICAL | GLASS | CUSTOM (см. KeySoundStyle). */
     val soundStyle: String = "SYSTEM",
+    /** Свои звуки для отдельных клавиш/групп: JSON { "space": "WOOD", "enter": "file:...", "key:а": "GLASS" }. */
+    val keySounds: String = "",
     val autoPair: Boolean = false,                // ( → () и курсор внутрь
     val incognito: Boolean = false,               // не учить слова и не запоминать буфер
     /** Само включать инкогнито, когда приложение просит не учиться (вкладка инкогнито в Chrome и т. п.). */
@@ -402,6 +414,8 @@ data class KeyboardSettings(
     val emojiSizeDp: Float = 32f,
     /** После вставки эмодзи клавиатура сразу возвращается к буквам, как в Gboard. */
     val emojiReturnToKeyboard: Boolean = false,
+    /** После пробела или апострофа на странице «?123» / «=\<» автоматически возвращаться к буквам. */
+    val symbolsReturnToKeyboard: Boolean = false,
     // --- интерфейс ---
     val appLanguage: String = "SYSTEM",           // SYSTEM | ru | en
     val designStyle: String = "EXPRESSIVE",
@@ -426,6 +440,14 @@ data class KeyboardSettings(
         colorSource == "SEED" -> seedColor
         else -> 0
     }
+
+    /** Раздельная клавиатура активна в альбомной ориентации или на широком разложенном экране (>= 600 dp). */
+    fun isSplitActive(configuration: android.content.res.Configuration, numberPad: Boolean = false): Boolean =
+        landscapeSplit && !floating && !numberPad && oneHanded == "OFF" && (
+            landscape ||
+                configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+                configuration.screenWidthDp >= 600
+            )
 
     /** В альбомной ориентации клавиатура занимает не больше ~55% высоты экрана. */
     fun forLandscape(screenHeightDp: Int): KeyboardSettings {
@@ -458,6 +480,8 @@ data class KeyboardSettings(
         return copy(
             pressAnimation = if (ecoPress) 0f else pressAnimation,
             panelAnimations = panelAnimations && !ecoPanels,
+            animOpen = if (ecoPanels) "NONE" else animOpen,
+            openAnimation = openAnimation && !ecoPanels,
             windowBlur = if (ecoBlur) "OFF" else windowBlur,
             liquidGlass = liquidGlass && !ecoBlur,
             glassMerge = glassMerge && !ecoBlur,
@@ -556,6 +580,7 @@ object KeyboardPrefs {
             keyHeightDp = p.getFloat("key_height_dp", 54f).coerceIn(32f, 96f),
             headerHeightDp = p.getFloat("header_height_dp", 48f).coerceIn(40f, 60f),
             cornerRadiusDp = p.getFloat("corner_radius_dp", 16f).coerceIn(6f, 30f),
+            cornerRadiusUser = p.getBoolean("corner_radius_user", false),
             keySpacingDp = p.getFloat("key_spacing_dp", 5f).coerceIn(2f, 8f),
             rowSpacingDp = p.getFloat("row_spacing_dp", 8f).coerceIn(2f, 12f),
             bottomOffsetDp = p.getFloat("bottom_offset_dp", DEFAULT_BOTTOM_OFFSET_DP).coerceIn(BOTTOM_OFFSET_RANGE),
@@ -570,7 +595,9 @@ object KeyboardPrefs {
             autoCorrect = p.getBoolean("auto_correct_enabled", true),
             doubleSpacePeriod = p.getBoolean("double_space_period", true),
             hapticsEnabled = p.getBoolean("haptics_enabled", true),
-            hapticMode = p.getString("haptic_mode", HapticMode.CUSTOM.id) ?: HapticMode.CUSTOM.id,
+            hapticMode = HapticMode.fromId(p.getString("haptic_mode", null) ?: if (
+                p.contains("vibration_ms") || p.contains("vibration_amplitude")
+            ) HapticMode.CUSTOM.id else HapticMode.SYSTEM.id).id,
             vibrationMs = p.getFloat("vibration_ms", 16f).coerceIn(1f, 80f),
             vibrationAmplitude = p.getFloat("vibration_amplitude", 135f).coerceIn(1f, 255f),
             vibrateOnRelease = p.getBoolean("vibrate_on_release", false),
@@ -581,6 +608,8 @@ object KeyboardPrefs {
             enterHoldMs = p.getFloat("enter_hold_ms", 550f).coerceIn(300f, 1500f),
             flickSensitivity = p.getFloat("flick_sensitivity", 0.5f).coerceIn(0f, 1f),
             fontStyle = if (font == null || font == "DEFAULT") "ROUNDED" else font,
+            fontStyleExplicit = p.contains("font_style") && font != "DEFAULT",
+            fontStyleUser = p.getBoolean("font_style_user", false),
             customFontName = p.getString("custom_font_name", "") ?: "",
             customFontVersion = p.getLong("custom_font_version", 0L),
             colorSource = p.getString("color_source", "DYNAMIC") ?: "DYNAMIC",
@@ -640,6 +669,8 @@ object KeyboardPrefs {
             showGlobeKey = p.getBoolean("show_globe_key", true),
             pressAnimation = p.getFloat("press_animation", 1f).coerceIn(0f, 2f),
             panelAnimations = p.getBoolean("panel_animations", true),
+            animOpen = p.getString("anim_open", "NONE") ?: "NONE",
+            openAnimation = (p.getString("anim_open", "NONE") ?: "NONE") != "NONE",
             ecoWhen = p.getString("eco_when", null) ?: if (p.getBoolean("eco_mode", true)) "SYSTEM" else "NEVER",
             ecoPress = p.getBoolean("eco_press", true),
             ecoPanels = p.getBoolean("eco_panels", true),
@@ -662,7 +693,7 @@ object KeyboardPrefs {
             globeLongPress = p.getString("globe_long_press", "LANGUAGES") ?: "LANGUAGES",
             editBar = p.getBoolean("edit_bar", false),
             toolsLongPress = p.getString("tools_long_press", "PIN") ?: "PIN",
-            windowBlur = p.getString("window_blur", "OFF") ?: "OFF",
+            windowBlur = p.getString("window_blur", "THEME") ?: "THEME",
             windowBlurDp = p.getFloat("window_blur_dp", 32f).coerceIn(4f, 140f),
             seasonalEffects = p.getBoolean("seasonal_effects", false),
             seasonalMode = p.getString("seasonal_mode", "AUTO") ?: "AUTO",
@@ -681,9 +712,11 @@ object KeyboardPrefs {
             clipboardCompactOffer = p.getString("clipboard_compact_offer", "OFF") ?: "OFF",
             clipboardPinnedTop = p.getBoolean("clipboard_pinned_top", true),
             clipboardHideOnType = p.getBoolean("clipboard_hide_on_type", false),
+            clipboardQuickPaste = p.getBoolean("clipboard_quick_paste", false),
             classicSettingsUi = p.getBoolean("classic_settings_ui", false),
             showKeyboardPreview = p.getBoolean("show_keyboard_preview", false),
             clipScreenshots = p.getBoolean("clip_screenshots", true),
+            clipScreenshotsBannerDismissed = p.getBoolean("clip_screenshots_banner_dismissed", false),
             soundVolume = p.getFloat("sound_volume", 0.6f).coerceIn(0.05f, 1f),
             giphyKey = SecretBox.decrypt(p.getString("giphy_key", "") ?: ""),
             klipyKey = SecretBox.decrypt(p.getString("klipy_key", "") ?: ""),
@@ -709,6 +742,7 @@ object KeyboardPrefs {
             // до выбора стилей свой файл включался сам, как только его загрузили
             soundStyle = p.getString("sound_style", null)
                 ?: if (p.getLong("custom_sound_version", 0L) != 0L) "CUSTOM" else "SYSTEM",
+            keySounds = p.getString("key_sounds", "") ?: "",
             autoPair = p.getBoolean("auto_pair", false),
             incognito = p.getBoolean("incognito", false),
             autoIncognito = p.getBoolean("auto_incognito", true),
@@ -741,6 +775,7 @@ object KeyboardPrefs {
             emojiStyle = p.getString("emoji_style", null) ?: if (p.getLong("emoji_font_version", 0L) != 0L) "CUSTOM" else "SYSTEM",
             emojiSizeDp = p.getFloat("emoji_size_dp", 32f).takeIf { it.isFinite() }?.coerceIn(24f, 56f) ?: 32f,
             emojiReturnToKeyboard = p.getBoolean("emoji_return_keyboard", false),
+            symbolsReturnToKeyboard = p.getBoolean("symbols_return_keyboard", false),
             appLanguage = p.getString("app_language", null).let { if (it == "ru" || it == "en") it else "SYSTEM" },
             designStyle = p.getString("design_style", "EXPRESSIVE") ?: "EXPRESSIVE",
             shapeAmount = p.getString("shape_amount", ShapeAmount.FULL) ?: ShapeAmount.FULL
@@ -775,17 +810,17 @@ object KeyboardPrefs {
             "color_func_text", "color_accent", "color_accent_text", "font_weight", "clipboard_size"
         ).forEach { put(it, 'i') }
         listOf(
-            "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "auto_capitalize", "auto_correct_enabled",
+            "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "symbols_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
-            "show_hints", "show_header", "round_top_without_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "sinhala_visual", "show_suggestions", "emoji_suggestions", "inline_calculator", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations",
-            "backspace_swipe", "fast_backspace_repeat", "swipe_down_hide", "clipboard_history", "clipboard_space_after_paste", "clipboard_pinned_top", "clipboard_hide_on_type", "classic_settings_ui", "show_keyboard_preview", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
+            "show_hints", "show_header", "round_top_without_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "sinhala_visual", "show_suggestions", "emoji_suggestions", "inline_calculator", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations", "open_animation",
+            "backspace_swipe", "fast_backspace_repeat", "swipe_down_hide", "clipboard_history", "clipboard_space_after_paste", "clipboard_pinned_top", "clipboard_hide_on_type", "clipboard_quick_paste", "classic_settings_ui", "show_keyboard_preview", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
             "space_long_press", "auto_pair", "incognito", "auto_incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation", "static_photo_blur", "dynamic_shadows",
-            "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split", "seasonal_effects"
+            "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split", "font_style_user", "corner_radius_user", "seasonal_effects"
         ).forEach { put(it, 'b') }
         listOf(
             "theme_mode", "accent_shape_preset", "haptic_mode", "font_style", "color_source", "one_handed", "space_swipe", "space_swipe_vertical", "clipboard_offer_position", "clipboard_compact_offer", "photo_fit",
             "eco_when", "globe_long_press", "tools_long_press", "window_blur", "hold_mode", "ai_provider", "space_long_action", "languages", "auto_correct_strength", "translate_target", "gemini_model", "anthropic_model", "openai_model", "groq_model", "openrouter_model", "toolbar_order", "toolbar_hidden", "user_layouts",
-            "space_left_key", "space_right_key", "mic_action", "popup_style", "key_variants", "sound_style", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "custom_anims", "lang_layouts", "seasonal_mode", "seasonal_density"
+            "space_left_key", "space_right_key", "mic_action", "popup_style", "key_variants", "sound_style", "key_sounds", "emoji_style", "clipboard_keep", "app_language", "design_style", "shape_amount", "skin_options", "anim_press", "anim_popup", "anim_panel", "anim_open", "custom_anims", "lang_layouts", "seasonal_mode", "seasonal_density"
         ).forEach { put(it, 's') }
     }
 
@@ -902,6 +937,7 @@ object KeyboardPrefs {
 
     fun saveCustomFont(context: Context, name: String) = edit(context) {
         putString("font_style", "CUSTOM")
+        putBoolean("font_style_user", true)
         putString("custom_font_name", name)
         putLong("custom_font_version", System.currentTimeMillis())
     }
@@ -910,6 +946,7 @@ object KeyboardPrefs {
         File(context.filesDir, CUSTOM_FONT_FILENAME).delete()
         edit(context) {
             putString("font_style", "ROUNDED")
+            putBoolean("font_style_user", false)
             putString("custom_font_name", "")
             putLong("custom_font_version", System.currentTimeMillis())
         }

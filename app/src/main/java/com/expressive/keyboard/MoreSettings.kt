@@ -357,6 +357,8 @@ internal fun DefaultSlotIcon(slot: String, tint: Color, size: Dp) {
         "translate" -> Icons.Rounded.Translate
         "gif" -> Icons.Rounded.GifBox
         "clipboard" -> Icons.Rounded.ContentPaste
+        "undo" -> Icons.AutoMirrored.Rounded.Undo
+        "redo" -> Icons.AutoMirrored.Rounded.Redo
         "emoji" -> Icons.Rounded.EmojiEmotions
         "one_handed" -> Icons.Rounded.SwapHoriz
         "incognito" -> Icons.Rounded.VisibilityOff
@@ -564,19 +566,16 @@ internal fun ToolbarPage(settings: KeyboardSettings) {
         "Порядок кнопок на панели инструментов (кнопка с сеткой слева вверху). На самой клавиатуре порядок тоже " +
             "меняется: удерживайте кнопку и перетащите её влево или вправо."
     )
-    SettingsSection("Размер") {
+    SettingsSection("Верхняя панель") {
         SliderItem(
             icon = Icons.Rounded.Height, title = "Толщина верхней панели",
             value = settings.headerHeightDp, range = 40f..60f,
             format = { "${it.roundToInt()} dp" },
             onCommit = { v -> KeyboardPrefs.edit(context) { putFloat("header_height_dp", v) } }
         )
-    }
-    SettingsSection("Кнопка панели") {
         ToggleItem(
             Icons.Rounded.Apps, "Кнопка панели функций",
-            if (!settings.showHeader) "Верхняя панель выключена"
-            else if (settings.toolsButton) "Кнопка с сеткой слева от подсказок"
+            if (settings.toolsButton) "Кнопка с сеткой слева от подсказок"
             else if (settings.showSuggestions) "Скрыта: панель функций появляется, когда поле пустое"
             else "Скрыта: подсказки выключены, поэтому панель функций видна всегда",
             settings.toolsButton
