@@ -490,6 +490,7 @@ internal fun BackgroundPage(settings: KeyboardSettings) {
             }
         }
     }
+    SeasonalSection(settings)
 
 }
 
@@ -747,3 +748,37 @@ private fun SpaceSlotItem(icon: ImageVector, title: String, value: String, prefK
 }
 
 // ----------------------------------------------------------------------- ввод
+
+@Composable
+private fun SeasonalSection(settings: KeyboardSettings) {
+    val context = LocalContext.current
+    SettingsSection("Сезонные эффекты") {
+        ToggleItem(
+            Icons.Rounded.AcUnit, "Сезонные эффекты",
+            "Снег, лепестки, фонарики или дождь над клавишами. Выключаются в режиме энергосбережения",
+            settings.seasonalEffects
+        ) { KeyboardPrefs.edit(context) { putBoolean("seasonal_effects", it) } }
+        AnimatedVisibility(settings.seasonalEffects) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val now = Seasons.forDate()
+                ChoiceItem(
+                    Icons.Rounded.CalendarMonth, "Сезон",
+                    if (settings.seasonalMode == "AUTO" && now == null) "Сейчас нет сезона — эффект появится в декабре, апреле и мае" else null,
+                    listOf(
+                        "AUTO" to "Автоматически по дате",
+                        "CHRISTMAS" to "Рождество: снег",
+                        "AVURUDU" to "Авурудху: лепестки эрабаду",
+                        "VESAK" to "Весак: фонарики",
+                        "MONSOON" to "Муссон: дождь"
+                    ),
+                    settings.seasonalMode
+                ) { v -> KeyboardPrefs.edit(context) { putString("seasonal_mode", v) } }
+                ChoiceItem(
+                    Icons.Rounded.Grain, "Плотность", null,
+                    listOf("LOW" to "Мало", "MEDIUM" to "Средне", "HIGH" to "Много"),
+                    settings.seasonalDensity
+                ) { v -> KeyboardPrefs.edit(context) { putString("seasonal_density", v) } }
+            }
+        }
+    }
+}

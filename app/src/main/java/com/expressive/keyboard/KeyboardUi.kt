@@ -612,6 +612,7 @@ internal fun KeyboardScreen(
         }
         }
         GlideTrailLayer(glide, trailColor, settings.glideTrail)
+        if (modScreen == null) SeasonalLayer(settings)
         ScriptOverlayLayer()
         PopupLayer(popup, palette, font, spec.decor(settings), settings.animPopup, settings.pressAnimSpeed, settings.popupStyle, popupBackdrop)
         ScriptFrameTicker()
