@@ -16,7 +16,7 @@ import kotlin.math.min
 // ============================================================================
 
 /** Как из набранных клавиш получается слово: просто буквы, слоги хангыля, Telex или фонетический бенгальский. */
-enum class Composer { NONE, HANGUL, TELEX, PINYIN, KANA, ETHIOPIC, BANGLA_PHONETIC }
+enum class Composer { NONE, HANGUL, TELEX, PINYIN, KANA, ETHIOPIC, BANGLA_PHONETIC, SINGLISH }
 
 @Immutable
 class KeyboardLanguage(
@@ -72,6 +72,7 @@ class KeyboardLanguage(
             Composer.TELEX -> "Vietnamese (Telex)"
             Composer.ETHIOPIC -> if (id == "ti") "Tigrinya" else "Amharic"
             Composer.BANGLA_PHONETIC -> "Bangla (Phonetic)"
+            Composer.SINGLISH -> "Sinhala (Singlish)"
             else -> name?.takeIf { it.isNotBlank() && it != locale } ?: title
         }
     }
@@ -316,6 +317,11 @@ object Languages {
             dict = "si", hasCase = false,
             hints = "ු්‍ර දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
             moreAccents = mapOf("ු" to listOf("්‍ර"))
+        ),
+        // сингальский латиницей (Singlish): gedara → ගෙදර, варианты выбирает сингальский словарь (см. [SinglishInput])
+        L(
+            "si-singlish", "SI", "සිංහල (Singlish)", "Сингальский (Singlish)", "si-LK", QWERTY,
+            dict = "si", hasCase = true, composer = Composer.SINGLISH, autoCorrect = false
         ),
         L(
             "ps", "PS", "پښتو", "Пушту", "ps-AF",

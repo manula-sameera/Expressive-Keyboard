@@ -1063,7 +1063,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** У письменностей без заглавных Shift включает второй ряд букв — его нельзя включать автоматически. */
     private fun autoCapAllowed() = flags.autoCap && settings.autoCapitalize && kb.language.hasCase &&
-        kb.language.composer != Composer.BANGLA_PHONETIC
+        kb.language.composer != Composer.BANGLA_PHONETIC && kb.language.composer != Composer.SINGLISH
 
     private fun requestAutoCap() {
         if (autoCapAllowed() && kb.shift == ShiftState.OFF) {
@@ -1328,6 +1328,17 @@ class ComposeKeyboardService : InputMethodService(),
             }
             return
         }
+        if (comp == Composer.SINGLISH && flags.suggestions && composing.isNotEmpty() && rawComposing.isNotEmpty()) {
+            if (kb.candidates.isNotEmpty()) kb.candidates = emptyList()
+            DynamicZones.disable()
+            val raw = rawComposing
+            val lang = kb.language
+            predictionJob = serviceScope.launch {
+                val row = withContext(Dispatchers.Default) { singlishRow(lang, raw) }
+                if (rawComposing == raw) kb.suggestions = row
+            }
+            return
+        }
         if (kb.candidates.isNotEmpty()) kb.candidates = emptyList()
         updateZones()
         if (!flags.suggestions) {
@@ -1401,6 +1412,25 @@ class ComposeKeyboardService : InputMethodService(),
             precomputedOwn = snap.ownCorrection
             precomputedFor = snap.forWord
         }
+    }
+
+    /**
+     * Singlish: в середине — то, что вставит пробел (лучший вариант), слева — следующий вариант из словаря
+     * или самое частое продолжение, справа — набранная латиница как есть (для английских слов).
+     */
+    private fun singlishRow(lang: KeyboardLanguage, raw: String): List<SuggestionChipModel> {
+        val lex = WordPredictorEngine.singlishLexicon(lang)
+        val r = SinglishInput.read(raw, lex)
+        val options = LinkedHashSet<String>()
+        options += r.best
+        options += r.words
+        if (options.size < 2 && lex != null) options += WordPredictorEngine.completionsFor(lang, r.best, 3)
+        val second = options.drop(1).firstOrNull()
+        return listOf(
+            second?.let { SuggestionChipModel(it, it) } ?: SuggestionChipModel.EMPTY,
+            SuggestionChipModel(r.best, r.best, isPrimary = true),
+            SuggestionChipModel(raw, raw, isKeepExact = true)
+        )
     }
 
     /** Динамические зоны клавиш — по набираемому слову; в паролях, почте и без словаря их нет. */
@@ -1513,6 +1543,7 @@ class ComposeKeyboardService : InputMethodService(),
         Composer.KANA -> Kana.compose(raw)
         Composer.ETHIOPIC -> Ethiopic.compose(raw)
         Composer.BANGLA_PHONETIC -> BanglaPhonetic.compose(raw)
+        Composer.SINGLISH -> SinglishInput.read(raw, WordPredictorEngine.singlishLexicon(kb.language)).best
         Composer.PINYIN, Composer.NONE -> raw
     }
 
