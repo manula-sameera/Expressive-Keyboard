@@ -259,7 +259,7 @@ private fun SkinMiniPreviewCanvas(
     val backdropUsesGlass = !lightweightCard && skin?.usesGlass == true
     if (backdropUsesGlass) {
         LaunchedEffect(previewSize, backdropUsesGlass, backdropBg, backdropOrbs, backdropBlur, media, palette.background, settings.photoFrame, settings.bgDim, density) {
-            if (skin != null && previewSize.width > 0 && previewSize.height > 0) {
+            if (previewSize.width > 0 && previewSize.height > 0) {
                 val (bitmap, scale) = withContext(Dispatchers.Default) {
                     renderBackdrop(previewSize.width, previewSize.height, density, skin, palette.background,
                         media, settings.photoFrame, settings.bgDim)

@@ -18,7 +18,11 @@ float halfToFloat(uint16_t h) {
     const uint32_t sign = (h >> 15) & 1, exp = (h >> 10) & 0x1f, man = h & 0x3ff;
     float v;
     if (exp == 0) v = std::ldexp(float(man), -24);
-    else if (exp == 31) v = man ? NAN : INFINITY;
+    else if (exp == 31) {
+        // Inf/NaN built from the IEEE-754 bit pattern: the NAN/INFINITY macros are UB under -ffast-math.
+        const uint32_t bits = 0x7f800000u | (man << 13);
+        std::memcpy(&v, &bits, sizeof v);
+    }
     else v = std::ldexp(float(man | 0x400), int(exp) - 25);
     return sign ? -v : v;
 }
