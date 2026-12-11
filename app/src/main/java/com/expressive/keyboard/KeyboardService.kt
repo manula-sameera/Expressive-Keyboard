@@ -1395,8 +1395,9 @@ class ComposeKeyboardService : InputMethodService(),
             DynamicZones.disable()
             val raw = rawComposing
             val lang = kb.language
+            val lex = singlishLexicon()
             predictionJob = serviceScope.launch {
-                val row = withContext(Dispatchers.Default) { singlishRow(lang, raw) }
+                val row = withContext(Dispatchers.Default) { singlishRow(lang, raw, lex) }
                 if (rawComposing == raw) kb.suggestions = row
             }
             return
@@ -1489,8 +1490,7 @@ class ComposeKeyboardService : InputMethodService(),
      * Singlish: в середине — то, что вставит пробел (лучший вариант), слева — следующий вариант из словаря
      * или самое частое продолжение, справа — набранная латиница как есть (для английских слов).
      */
-    private fun singlishRow(lang: KeyboardLanguage, raw: String): List<SuggestionChipModel> {
-        val lex = WordPredictorEngine.singlishLexicon(lang)
+    private fun singlishRow(lang: KeyboardLanguage, raw: String, lex: SinglishInput.Lexicon?): List<SuggestionChipModel> {
         val r = SinglishInput.read(raw, lex)
         val options = LinkedHashSet<String>()
         options += r.best
@@ -1604,6 +1604,22 @@ class ComposeKeyboardService : InputMethodService(),
         WordPredictorEngine.learnEmoji(before, emoji)
     }
 
+    private var singlishCtx = ""
+    private var singlishScorer: ((String) -> Float)? = null
+
+    /**
+     * Словарь для Singlish с оценкой AI-модели по предложению. Оценка берётся в начале слова (только из кэша:
+     * подсказка следующего слова уже прогнала модель по этому контексту) и держится до конца слова.
+     */
+    private fun singlishLexicon(): SinglishInput.Lexicon? {
+        if (rawComposing.isEmpty()) {
+            val ctx = if (flags.isPassword || !NeuralLM.isReady(kb.language)) "" else contextBeforeWord(composing)
+            singlishScorer = NeuralLM.cachedContextScorer(ctx, kb.language)
+            singlishCtx = if (singlishScorer != null) ctx else ""
+        }
+        return WordPredictorEngine.singlishLexicon(kb.language, singlishCtx, singlishScorer)
+    }
+
     /** Последние ~96 символов контекста перед набираемым словом — для нейросети NeuralLM. */
     private fun contextBeforeWord(currentWord: String): String {
         val ic = currentInputConnection ?: return ""
@@ -1632,7 +1648,7 @@ class ComposeKeyboardService : InputMethodService(),
         Composer.KANA -> Kana.compose(raw)
         Composer.ETHIOPIC -> Ethiopic.compose(raw)
         Composer.BANGLA_PHONETIC -> BanglaPhonetic.compose(raw)
-        Composer.SINGLISH -> SinglishInput.read(raw, WordPredictorEngine.singlishLexicon(kb.language)).best
+        Composer.SINGLISH -> SinglishInput.read(raw, singlishLexicon()).best
         Composer.PINYIN, Composer.NONE -> raw
     }
 

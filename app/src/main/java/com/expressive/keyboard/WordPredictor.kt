@@ -1243,10 +1243,16 @@ object WordPredictorEngine {
     }
 
     /** Словарь языка для Singlish: место слова (выученные — как частые) и проверка префикса; null — словарь не загружен. */
-    fun singlishLexicon(lang: KeyboardLanguage): SinglishInput.Lexicon? {
+    /**
+     * [scorer] — оценка AI-модели (NeuralLM) для предложения [context]: какое чтение лучше подходит по смыслу.
+     * Её нужно держать одной на всё слово, иначе одни и те же клавиши дадут другое слово посреди набора.
+     */
+    fun singlishLexicon(lang: KeyboardLanguage, context: String = "", scorer: ((String) -> Float)? = null): SinglishInput.Lexicon? {
         val d = dictFor(lang) ?: return null
         if (d.size < 3000) return null
         return object : SinglishInput.Lexicon {
+            override val contextKey: String = if (scorer != null) context else ""
+            override fun contextBonus(word: String): Double = scorer?.invoke(word)?.toDouble() ?: 0.0
             override fun rank(word: String): Int = if (learned(lang, word)) 0 else d.rankOf(word)
             override fun hasPrefix(prefix: String): Boolean {
                 val sorted = d.sorted
@@ -2599,7 +2605,7 @@ object WordPredictorEngine {
             // нейросеть ruBERT-tiny2 (русский + английский): понимает контекст всего предложения и падежи.
             // У новых пользователей (пока нет своих биграмм) даём ей больший вес, чтобы подсказки сразу были умными.
             val neuralCtx = neuralContextLocal.get().orEmpty().ifBlank { listOf(p2, prev).filter { it.isNotBlank() }.joinToString(" ") }
-            if (neuralCtx.isNotBlank() && NeuralLM.isReady() && NeuralLM.supports(lang)) {
+            if (neuralCtx.isNotBlank() && NeuralLM.isReady(lang)) {
                 val neuralScale = if (userBigrams.size < 30) 1.55f else 1.20f
                 NeuralLM.predictNext(neuralCtx, lang, limit = 6).forEachIndexed { idx, (w, pts) ->
                     addScore(w, pts * neuralScale + (1.4f - idx * 0.16f).coerceAtLeast(0f))

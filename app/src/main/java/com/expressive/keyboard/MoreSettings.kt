@@ -288,25 +288,31 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
 private const val LANGS_PREVIEW = 12
 
 /**
- * Нейросетевые подсказки (ruBERT-tiny2, только русский и английский). Модель и движок не входят в APK:
- * включение скачивает наборы ai-model и ai-engine-<abi>, выключение удаляет их и освобождает место.
+ * Нейросетевые подсказки: ruBERT-tiny2 для русского и английского, sinhala-bert-small для сингальского.
+ * Модели и движок не входят в APK: включение скачивает движок ai-engine-<abi> и модели только включённых
+ * языков (язык, добавленный позже, докачивает NeuralLM.ensureLoaded); выключение удаляет всё и освобождает место.
  */
 @Composable
 private fun NeuralToggle(settings: KeyboardSettings) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     @Suppress("UNUSED_VARIABLE") val packs = Packs.version
-    val ids = Packs.aiPacks(context)
-    val available = Packs.aiEngine(context) != null && Packs.pack(context, Packs.AI_MODEL) != null
+    val langs = Languages.enabled(settings)
+    val models = NeuralLM.modelPacks(langs)
+    val ids = Packs.aiPacks(context, langs)
+    val available = Packs.aiEngine(context) != null && models.isNotEmpty() && models.all { Packs.pack(context, it) != null }
     val progress = ids.mapNotNull { Packs.progress[it] }
     val error = ids.firstNotNullOfOrNull { Packs.errors[it] }
-    val size = ids.sumOf { Packs.pack(context, it)?.size ?: 0L }
+    val missing = ids.filter { !Packs.isCurrent(context, it) }.sumOf { Packs.pack(context, it)?.size ?: 0L }
+    val names = models.joinToString(", ") { tr(NeuralLM.packLabel(it)) }
     val subtitle = when {
+        Packs.aiEngine(context) == null -> tr("Недоступно на этом телефоне")
+        models.isEmpty() -> tr("Для русского, английского и сингальского")
         !available -> tr("Недоступно на этом телефоне")
         progress.isNotEmpty() -> tr("Загрузка {0}%", (progress.average() * 100).toInt())
         error != null -> tr("Ошибка: {0}", error)
-        settings.neuralPredictions && NeuralLM.isInstalled(context) -> tr("Русский и английский · скачано")
-        else -> tr("Русский и английский · скачать {0}", Packs.sizeLabel(size))
+        settings.neuralPredictions && models.all { NeuralLM.isInstalled(context, it) } -> tr("{0} · скачано", names)
+        else -> tr("{0} · скачать {1}", names, Packs.sizeLabel(missing))
     }
     ToggleItem(Icons.Rounded.AutoAwesome, "Нейросетевые подсказки", subtitle, settings.neuralPredictions && available) { on ->
         if (!available) return@ToggleItem
@@ -323,7 +329,7 @@ private fun NeuralToggle(settings: KeyboardSettings) {
             NeuralLM.ensureLoaded(context)
         } else {
             NeuralLM.unload()
-            ids.forEach { Packs.delete(context, it) }
+            Packs.allAiPacks(context).filter { Packs.isInstalled(context, it) }.forEach { Packs.delete(context, it) }
         }
     }
 }

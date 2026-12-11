@@ -48,4 +48,20 @@ class SinglishInputTest {
     fun unknownWordFallsBackToDefault() {
         assertEquals(SinglishInput.compose("xyzab"), SinglishInput.read("xyzab", lex).best)
     }
+
+    @Test
+    fun contextBonusFromTheAiModelPicksTheReading() {
+        // කල (time) is more common than කළ (did); after "මම" the AI model prefers කළ
+        val base = listOf("කල", "කළ")
+        fun lexWith(bonus: Map<String, Double>, key: String) = object : SinglishInput.Lexicon {
+            override fun rank(word: String) = base.indexOf(word)
+            override fun hasPrefix(prefix: String) = base.any { it.startsWith(prefix) }
+            override fun contextBonus(word: String) = bonus[word] ?: 0.0
+            override val contextKey = key
+        }
+        assertEquals("කල", SinglishInput.read("kala", lexWith(emptyMap(), "")).best)
+        assertEquals("කළ", SinglishInput.read("kala", lexWith(mapOf("කළ" to 5.0), "මම")).best)
+        // a different sentence is cached separately
+        assertEquals("කල", SinglishInput.read("kala", lexWith(mapOf("කල" to 5.0), "ඒ")).best)
+    }
 }

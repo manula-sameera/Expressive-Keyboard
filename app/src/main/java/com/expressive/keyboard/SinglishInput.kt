@@ -25,6 +25,10 @@ object SinglishInput {
         fun rank(word: String): Int
         /** Some dictionary word starts with [prefix]. */
         fun hasPrefix(prefix: String): Boolean
+        /** How well the word fits the sentence so far (0 = no idea, up to ~6): the optional AI model (NeuralLM). */
+        fun contextBonus(word: String): Double = 0.0
+        /** The sentence the bonus was computed for: results are cached per raw keys and context. */
+        val contextKey: String get() = ""
     }
 
     data class Result(
@@ -142,7 +146,7 @@ object SinglishInput {
      */
     @Synchronized
     fun read(raw: String, lex: Lexicon?): Result {
-        val key = (if (lex == null) "0" else "1") + raw
+        val key = (if (lex == null) "0" else "1" + lex.contextKey + "\u0000") + raw
         cache[key]?.let { return it }
         val r = compute(raw, lex)
         cache[key] = r
@@ -211,7 +215,7 @@ object SinglishInput {
         for (h in finals) {
             val r = lex.rank(h.text)
             if (r < 0) continue
-            val s = h.cost * 3.0 + kotlin.math.ln(r + 2.0) / kotlin.math.ln(2.0)
+            val s = h.cost * 3.0 + kotlin.math.ln(r + 2.0) / kotlin.math.ln(2.0) - lex.contextBonus(h.text)
             if (s < (scored[h.text] ?: Double.MAX_VALUE)) scored[h.text] = s
         }
         val words = scored.entries.sortedBy { it.value }.map { it.key }
