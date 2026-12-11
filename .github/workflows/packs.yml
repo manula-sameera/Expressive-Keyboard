@@ -12,6 +12,7 @@ on:
       - ".github/workflows/packs.yml"
       - "app/src/main/assets/ml/rubert_*"
       - "app/src/main/assets/ml/sinhala_*"
+      - "app/build.gradle.kts"
       - "app/src/main/assets/dict/ru_bi.txt"
       - "app/src/main/assets/dict/ru_tri.txt"
       - "app/src/main/assets/dict/ru_more.txt"

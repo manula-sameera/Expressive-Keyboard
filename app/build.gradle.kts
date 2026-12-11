@@ -222,15 +222,20 @@ abstract class PackAssets : DefaultTask() {
         val options = org.tukaani.xz.LZMA2Options(9).apply { dictSize = 2 shl 20 }
         val entries = ArrayList<String>()
         for ((id, paths) in specs.get().toSortedMap()) {
+            // путь в архиве — от того корня, где файл нашёлся: библиотеки из extraRoot иначе получали имя
+            // «../../../build/ortNative/ml/lib/…», и Android отказывался распаковывать такой архив
             val files = paths.flatMap { p ->
-                val f = File(root, p).takeIf { it.exists() } ?: File(extraRoot.get().asFile, p)
-                if (f.isDirectory) f.walkTopDown().filter { it.isFile }.toList() else listOf(f)
-            }.sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+                val base = if (File(root, p).exists()) root else extraRoot.get().asFile
+                val f = File(base, p)
+                val found = if (f.isDirectory) f.walkTopDown().filter { it.isFile }.toList() else listOf(f)
+                found.map { it to it.relativeTo(base).invariantSeparatorsPath }
+            }.sortedBy { it.second }
             val tmp = File(zips, "$id.tmp")
             var unpacked = 0L
             ZipOutputStream(tmp.outputStream().buffered()).use { zip ->
-                for (f in files) {
-                    var name = f.relativeTo(root).invariantSeparatorsPath
+                for ((f, path) in files) {
+                    require(!path.startsWith("../") && !path.startsWith("/")) { "pack $id: bad path $path" }
+                    var name = path
                     var bytes = f.readBytes()
                     // большие тексты, модели и библиотеки сжимаются XZ; Packs.install распаковывает ml/*.xz обратно
                     if ((f.extension == "txt" && f.length() > 32 * 1024) || f.extension == "onnx" || f.extension == "so") {
