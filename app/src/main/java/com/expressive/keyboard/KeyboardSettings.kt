@@ -374,7 +374,7 @@ data class KeyboardSettings(
     val languages: String = "ru,en",              // включённые языки по порядку
     val autoCorrectStrength: String = "NORMAL",   // SAFE — только уверенные исправления | NORMAL — как Gboard
     val dictAutoDownload: Boolean = true,         // скачивать словарь языка при включении
-    val neuralPredictions: Boolean = false,       // нейросеть ruBERT-tiny2 для русского и английского (скачивается, ~47 МБ)
+    val neuralPredictions: Boolean = false,       // нейросети ruBERT-tiny2 (ru/en) и sinhala-bert-small (si), скачиваются по включённым языкам
     val punctuationKeys: Boolean = true,          // «,» и «.» по бокам пробела, как в Gboard
     val spaceLeftKey: String = "",                // своя клавиша слева от пробела на буквах: "" — нет
     val spaceRightKey: String = "",               // …и справа

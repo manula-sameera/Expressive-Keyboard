@@ -34,13 +34,19 @@ object Packs {
 
     const val RU_DICT = "dict-ru"
     fun emojiPack(style: String) = "emoji-$style"
-    /** Нейросеть ruBERT-tiny2 (модель и словарь токенов). */
+    /** Нейросеть ruBERT-tiny2 (модель и словарь токенов) — русский и английский. */
     const val AI_MODEL = "ai-model"
+    /** Нейросеть sinhala-bert-small — сингальский. */
+    const val AI_MODEL_SI = "ai-model-si"
     /** Движок ONNX Runtime под архитектуру телефона, или null, если для неё набора нет. */
     fun aiEngine(context: Context): String? =
         android.os.Build.SUPPORTED_ABIS.map { "ai-engine-$it" }.firstOrNull { pack(context, it) != null }
-    /** Всё, что нужно для нейросетевых подсказок. */
-    fun aiPacks(context: Context): List<String> = listOfNotNull(AI_MODEL, aiEngine(context))
+    /** Всё, что нужно для нейросетевых подсказок на этих языках: модели их языков и движок. */
+    fun aiPacks(context: Context, langs: List<KeyboardLanguage>): List<String> =
+        NeuralLM.modelPacks(langs) + listOfNotNull(aiEngine(context))
+
+    /** Все наборы нейросети, какие есть на телефоне, — чтобы удалить их при выключении. */
+    fun allAiPacks(context: Context): List<String> = NeuralLM.allModelPacks() + listOfNotNull(aiEngine(context))
 
     /** Меняется после установки или удаления набора: экраны и словари перечитывают данные. */
     var version by mutableIntStateOf(0)
@@ -146,6 +152,7 @@ object Packs {
             id == RU_DICT -> listOf("ru_bi.txt.xz", "ru_tri.txt.xz", "ru_more.txt.xz").forEach { File(root(app), "dict/$it").delete() }
             id.startsWith("emoji-") -> File(root(app), "emoji/" + id.removePrefix("emoji-")).deleteRecursively()
             id == AI_MODEL -> listOf("rubert_tiny2_mlm_int8.onnx", "rubert_tiny2_vocab.txt").forEach { File(root(app), "ml/$it").delete() }
+            id == AI_MODEL_SI -> listOf("sinhala_bert_small_int8.onnx", "sinhala_bert_small_vocab.txt").forEach { File(root(app), "ml/$it").delete() }
             id.startsWith("ai-engine-") -> File(root(app), "ml/lib/" + id.removePrefix("ai-engine-")).deleteRecursively()
         }
         scope.launch { onInstalled(app, id) }
@@ -158,7 +165,7 @@ object Packs {
                 Dictionaries.forgetBundled()
                 withContext(Dispatchers.Main) { WordPredictorEngine.invalidate("ru") }
             }
-            id == AI_MODEL || id.startsWith("ai-engine-") -> NeuralLM.ensureLoaded(app)
+            id == AI_MODEL || id == AI_MODEL_SI || id.startsWith("ai-engine-") -> NeuralLM.ensureLoaded(app)
         }
         withContext(Dispatchers.Main) { version++ }
     }

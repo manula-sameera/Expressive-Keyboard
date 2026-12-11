@@ -27,13 +27,15 @@ val packFiles = listOf("dict/ru_bi.txt", "dict/ru_tri.txt", "dict/ru_more.txt")
  * Модель — общий набор "ai-model", движок — отдельный набор под каждую архитектуру ("ai-engine-<abi>").
  */
 val aiModelFiles = listOf("ml/rubert_tiny2_mlm_int8.onnx", "ml/rubert_tiny2_vocab.txt")
+/** Сингальская нейросеть sinhala-bert-small (~21 МБ, tools/ml/export_sinhala_bert.py) — набор "ai-model-si". */
+val aiModelSiFiles = listOf("ml/sinhala_bert_small_int8.onnx", "ml/sinhala_bert_small_vocab.txt")
 val onnxRuntimeVersion = "1.20.0"
 val aiAbis = listOf("arm64-v8a", "armeabi-v7a")
 val ortLibs = listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")
 /** id набора → пути в assets (папки или файлы). Пути ml/lib/… берутся из AAR ONNX Runtime (задача ortNativeLibs). */
 val packSpecs: Map<String, List<String>> =
     emojiPackStyles.associate { "emoji-$it" to listOf("emoji/$it") } + mapOf("dict-ru" to packFiles) +
-        mapOf("ai-model" to aiModelFiles) +
+        mapOf("ai-model" to aiModelFiles, "ai-model-si" to aiModelSiFiles) +
         aiAbis.associate { abi -> "ai-engine-$abi" to ortLibs.map { "ml/lib/$abi/$it" } }
 
 
@@ -147,7 +149,7 @@ android {
         // скачиваемые наборы (стили эмодзи, большой русский словарь) в APK не входят — см. packAssets
         ignoreAssetsPatterns += packDirs.map { "!" + it.substringAfterLast('/') }
         ignoreAssetsPatterns += packFiles.map { "!" + it.substringAfterLast('/') }
-        ignoreAssetsPatterns += aiModelFiles.map { "!" + it.substringAfterLast('/') }
+        ignoreAssetsPatterns += (aiModelFiles + aiModelSiFiles).map { "!" + it.substringAfterLast('/') }
         // .xz уже сжат: в APK хранится как есть, без лишнего deflate и с быстрым чтением
         noCompress += "xz"
         // модели нейросетей читаются напрямую из APK, без распаковки
