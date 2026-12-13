@@ -169,7 +169,9 @@ data class SuggestionChipModel(
     val isUndo: Boolean = false,
     val isCalculation: Boolean = false,
     /** Эмодзи, которое человек обычно ставит после предыдущего слова: вставляется без «выучить слово». */
-    val isEmoji: Boolean = false
+    val isEmoji: Boolean = false,
+    /** Слово другого включённого языка (gedara → ගෙදර): эмодзи его не вытесняет. */
+    val isOtherLanguage: Boolean = false
 ) {
     val isEmpty: Boolean get() = commitWord.isEmpty() && !isUndo
 
@@ -850,14 +852,26 @@ object WordPredictorEngine {
         }
     }
 
+    /**
+     * Словари, загруженные только списком слов — для подсказок на других языках ([prepareLite]): без пар слов,
+     * редких форм и опечаток. Если на этот язык переключились, [prepare] дочитывает словарь целиком.
+     */
+    private val liteCodes = ConcurrentHashMap.newKeySet<String>()
+    /** Пока грузился короткий словарь, на язык переключились: после загрузки дочитать целиком. */
+    private val fullAfterLite = ConcurrentHashMap.newKeySet<String>()
+
+    /** Только частые слова языка (без пар слов, редких форм и т. п.): для подсказок на других языках. */
+    fun prepareLite(context: Context, lang: KeyboardLanguage) = prepare(context, lang, lite = true)
+
     /** Загружает словарь языка в фоне (если ещё нет). */
-    fun prepare(context: Context, lang: KeyboardLanguage, force: Boolean = false) {
+    fun prepare(context: Context, lang: KeyboardLanguage, force: Boolean = false, lite: Boolean = false) {
         val app = context.applicationContext
         appContext = appContext ?: app
         val code = lang.dict ?: lang.id
-        if (!force && dicts.containsKey(code)) return
+        if (!force && dicts.containsKey(code) && (lite || code !in liteCodes)) return
         if (!loading.add(code)) {
             if (force) staleWhileLoading.add(code)
+            if (!lite) fullAfterLite.add(code)
             return
         }
         staleWhileLoading.remove(code)
@@ -915,7 +929,10 @@ object WordPredictorEngine {
                 }
                 dicts[code] = dict
                 glideCache.remove(code)
+                SinglishInput.clearCache()
+                if (lite) liteCodes.add(code) else liteCodes.remove(code)
                 withContext(Dispatchers.Main) { onDictionaryLoaded?.invoke() }
+                if (lite) return@launch
                 if (previous == null || previous.typos.isEmpty()) dict.typos = Dictionaries.readTypos(app, code)
                 dict.rare = Dictionaries.loadRare(app, code, main.size)
                 if (dict.bigrams == null) dict.bigrams = Dictionaries.readBigrams(app, code)
@@ -923,7 +940,8 @@ object WordPredictorEngine {
                 if (dict.names.isEmpty()) dict.names = Dictionaries.readNames(app, code)
             } finally {
                 loading.remove(code)
-                if (restart || staleWhileLoading.contains(code)) prepare(app, lang, force = true)
+                val full = fullAfterLite.remove(code) && lite
+                if (restart || staleWhileLoading.contains(code) || full) prepare(app, lang, force = true, lite = lite && !full)
             }
         }
         if (lang.dict != null) Dictionaries.ensureAsync(app, lang)
@@ -2149,6 +2167,8 @@ object WordPredictorEngine {
         if (isRejected(uKey(lang, lower))) return null
         val t = touches?.takeIf { it.size == clean.length }
         val prev = previous.trim().lowercase()
+        // частое слово другого включённого языка (gedara → ගෙදර) — не опечатка своего
+        if (typoFix(lang, lower) == null && !isKnown(lower, lang) && keepForOtherLanguage(lower, lang)) return null
         // частая ошибка написания («пожалуста», «извени») — сразу, если вы сами так не пишете
         val fix = typoFix(lang, lower)
             ?: if (isKnown(lower, lang)) {
@@ -2222,6 +2242,125 @@ object WordPredictorEngine {
         return w.takeIf { (dicts[code]?.rank?.get(it) ?: Int.MAX_VALUE) < 20_000 }
     }
 
+    // ------------------------------------------------------------------ подсказки на других языках
+
+    /**
+     * Включённые языки, чьи слова подсказываются при наборе на чужой раскладке: gedara на английской → ගෙදර.
+     * Для сингальского и бенгальского — их фонетическая раскладка (si-singlish, bn-phonetic), для языков на латинице —
+     * сама раскладка. Задаёт клавиатура ([crossSourcesFor]); словари грузятся коротко ([prepareLite]).
+     */
+    @Volatile var crossSources: List<KeyboardLanguage> = emptyList()
+
+    /** Слово другого языка для строки подсказок. [whole] — набрано целиком (а не начало слова). */
+    data class CrossWord(val word: String, val source: KeyboardLanguage, val whole: Boolean, val rank: Int)
+
+    /** Самое редкое слово, которое ещё подсказываем целиком; дописывание — только из частых. */
+    internal const val CROSS_MAX_RANK = 30_000
+    private const val CROSS_COMPLETION_RANK = 10_000
+    /** Слово чужого языка настолько частое, что набранное не исправляем на слово своего (gedara не станет cedar). */
+    internal const val CROSS_KEEP_RANK = 3_000
+
+    /** Раскладка набирает латиницей (английская, испанская…), а не своей письменностью. */
+    fun typesLatin(lang: KeyboardLanguage): Boolean =
+        lang.composer == Composer.NONE && "asdfghjkl".all { lang.keyPositions.containsKey(it) }
+
+    /**
+     * Какие из включённых языков подсказывают слова на раскладке [current]. Один источник на язык (группу раскладок);
+     * сам язык [current] — нет. [off] — языки (groupKey), которые пользователь выключил в настройках.
+     */
+    fun crossSourcesFor(enabled: List<KeyboardLanguage>, off: Set<String> = emptySet()): List<KeyboardLanguage> {
+        val out = ArrayList<KeyboardLanguage>()
+        for ((group, layouts) in enabled.groupBy { it.groupKey }) {
+            if (group in off) continue
+            val src = crossSourceOf(layouts) ?: continue
+            out += src
+        }
+        return out
+    }
+
+    /** Источник подсказок для языка из его раскладок; null — с латиницы этот язык не набрать. */
+    fun crossSourceOf(layouts: List<KeyboardLanguage>): KeyboardLanguage? {
+        val first = layouts.firstOrNull() ?: return null
+        return when {
+            first.dict == "si" -> Languages.original("si-singlish")
+            first.dict == "bn" -> Languages.original("bn-phonetic")
+            else -> layouts.firstOrNull { it.dict != null && typesLatin(it) }
+        }
+    }
+
+    /** Языки, которые вообще могут подсказывать с латиницы (для настроек). */
+    fun canSuggestAcross(layouts: List<KeyboardLanguage>): Boolean = crossSourceOf(layouts) != null
+
+    private fun isAsciiWord(lower: String) = lower.all { it in 'a'..'z' }
+
+    /**
+     * Слово другого включённого языка по набранной латинице: ගෙදර для «gedara», অামি для «ami», «gracias» для
+     * «graci» на английской раскладке. [knownRank] — место набранного слова в словаре текущего языка (-1 — нет):
+     * частое слово своего языка («the») не уступает место редкому чужому.
+     */
+    fun crossLanguageWord(lower: String, lang: KeyboardLanguage, knownRank: Int = -1): CrossWord? {
+        if (lower.length < 2 || !isAsciiWord(lower) || !typesLatin(lang)) return null
+        val sources = crossSources
+        if (sources.isEmpty()) return null
+        var best: CrossWord? = null
+        for (src in sources) {
+            if (src.groupKey == lang.groupKey) continue
+            val d = dicts[src.dict ?: src.id] ?: continue
+            if (d.size < 3000) continue
+            val hit = when (src.composer) {
+                Composer.SINGLISH -> sinhalaFromLatin(lower, src)
+                Composer.BANGLA_PHONETIC -> phoneticWord(BanglaPhonetic.compose(lower), src, d)
+                else -> latinWord(lower, src, d)
+            } ?: continue
+            // своё частое слово важнее: «the» на английской остаётся без сингальской подсказки
+            if (knownRank >= 0 && hit.rank >= knownRank) continue
+            if (best == null || better(hit, best)) best = hit
+        }
+        return best
+    }
+
+    private fun better(a: CrossWord, b: CrossWord): Boolean =
+        if (a.whole != b.whole) a.whole else a.rank < b.rank
+
+    private fun sinhalaFromLatin(lower: String, src: KeyboardLanguage): CrossWord? {
+        val lex = singlishLexicon(src) ?: return null
+        val r = SinglishInput.read(lower, lex)
+        r.words.firstOrNull()?.let { w ->
+            val rank = lex.rank(w)
+            // одна-две буквы читаются почти как угодно («ma» → මා): целым словом — только с 3 букв
+            if (rank in 0 until CROSS_MAX_RANK && (lower.length >= 3 || rank < 300)) return CrossWord(w, src, true, rank)
+        }
+        if (lower.length < 3) return null
+        return completeFrom(r.best, src)
+    }
+
+    private fun phoneticWord(composed: String, src: KeyboardLanguage, d: LangDict): CrossWord? {
+        if (composed.isEmpty()) return null
+        val rank = if (learned(src, composed)) 0 else d.rankOf(composed)
+        if (rank in 0 until CROSS_MAX_RANK) return CrossWord(composed, src, true, rank)
+        return if (composed.length >= 3) completeFrom(composed, src) else null
+    }
+
+    private fun latinWord(lower: String, src: KeyboardLanguage, d: LangDict): CrossWord? {
+        if (lower.length < 3) return null
+        // слово этого языка набрано целиком — подсказывать нечего, его и так не исправят (isKnown смотрит все словари)
+        if (d.rankOf(lower) >= 0) return null
+        return completeFrom(lower, src)
+    }
+
+    private fun completeFrom(prefix: String, src: KeyboardLanguage): CrossWord? {
+        val d = dicts[src.dict ?: src.id] ?: return null
+        val w = completions(prefix, src, 1).firstOrNull() ?: return null
+        val rank = d.rankOf(w)
+        return if (rank in 0 until CROSS_COMPLETION_RANK) CrossWord(w, src, false, rank) else null
+    }
+
+    /** Набранное — частое слово другого включённого языка: не исправлять его на слово своего. */
+    private fun keepForOtherLanguage(lower: String, lang: KeyboardLanguage): Boolean {
+        val hit = crossLanguageWord(lower, lang) ?: return false
+        return hit.whole && hit.rank < CROSS_KEEP_RANK && lower.length >= 3
+    }
+
     /**
      * Сводит своё исправление с ответом системной проверки (Gboard, Samsung): слово есть в её словаре — не трогаем,
      * уверенная рекомендация — берём её, иначе решает своё. Выученные, личные и отменённые слова — всегда за нами.
@@ -2236,6 +2375,8 @@ object WordPredictorEngine {
         if (!lang.keyPositions.containsKey(lower[0])) return own
         if (isRejected(uKey(lang, lower)) || learned(lang, lower) || isPersonal(lang, lower)) return own
         if (typoFix(lang, lower) != null) return own
+        // системная проверка не знает, что gedara — сингальское слово
+        if (own == null && !isKnown(lower, lang) && keepForOtherLanguage(lower, lang)) return null
         if ((systemMisses[lang.id]?.size ?: 0) >= 3) return own
         if ((systemFalsePositives[lang.id]?.size ?: 0) >= 3) return own
         if (!sys.typo) {
@@ -2488,7 +2629,18 @@ object WordPredictorEngine {
         }
         // забыли переключить раскладку — вариант на другом языке вместо последней подсказки
         val switched = if (!known && fix == null) otherLayoutWord(lower, lang)?.let { applyCase(it, cap, allCaps) } else null
-        val finalChips = if (switched != null) chips.dropLast(1) + SuggestionChipModel(switched, switched) else chips
+        // слово другого включённого языка (gedara → ගෙදර) — тоже последней подсказкой
+        val cross = if (switched == null) {
+            val ownRank = if (known) dictFor(lang)?.rankOf(lower) ?: -1 else -1
+            crossLanguageWord(lower, lang, ownRank)?.let { c ->
+                if (c.source.hasCase) applyCase(c.word, cap, allCaps) else c.word
+            }?.takeIf { w -> w != clean && chips.none { it.commitWord == w } }
+        } else null
+        val finalChips = when {
+            switched != null -> chips.dropLast(1) + SuggestionChipModel(switched, switched)
+            cross != null -> chips.dropLast(1) + SuggestionChipModel(cross, cross, isOtherLanguage = true)
+            else -> chips
+        }
         return PredictionSnapshot(finalChips, fix, clean, own, sys != null, known)
     }
 

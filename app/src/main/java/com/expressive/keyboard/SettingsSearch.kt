@@ -177,6 +177,7 @@ object SettingsSearch {
         add(SettingsPage.TYPING, "Насколько смело исправлять", "сила автоисправления безопасное обычное strength")
         add(SettingsPage.TYPING, "Исправлять во всех приложениях", "везде поиск correct everywhere")
         add(SettingsPage.TYPING, "Системная проверка правописания", "орфография spellcheck")
+        add(SettingsPage.TYPING, "Подсказки на других языках", "другой язык мультиязычный сингальский singlish multilingual other languages cross language sinhala")
         add(SettingsPage.TYPING, "Динамические зоны клавиш", "умные зоны как на iphone dynamic zones")
         add(SettingsPage.TYPING, "Заглавная в начале предложения", "автозаглавная шифт autocapitalize")
         add(SettingsPage.TYPING, "Точка двойным пробелом", "двойной пробел точка double space period")

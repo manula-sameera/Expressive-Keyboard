@@ -454,6 +454,7 @@ class ComposeKeyboardService : InputMethodService(),
         SystemSpell.onResult = { w -> if (composing == w || (composing.isEmpty() && tapWord?.word == w)) schedulePredictions() }
         WordPredictorEngine.prepare(this, kb.language)
         Cjk.prepare(this, kb.language)
+        prepareCrossLanguages()
         runCatching {
             val dp = dataPrefs()
             lastClipStamp = dp.getLong("last_clip_stamp", -1L)
@@ -1066,6 +1067,7 @@ class ComposeKeyboardService : InputMethodService(),
         val enabled = Languages.enabled(settings)
         if (enabled.none { it == kb.language }) kb.language = enabled.first()
         WordPredictorEngine.prepare(this, kb.language)
+        prepareCrossLanguages()
         expSelStart = info?.initialSelStart ?: -1
         expSelEnd = info?.initialSelEnd ?: -1
         val imeOptions = info?.imeOptions ?: 0
@@ -1473,7 +1475,7 @@ class ComposeKeyboardService : InputMethodService(),
                     lastActionWasSpace && prev.isNotEmpty() -> prev
                     else -> ""
                 }
-                if (emojiQuery.isNotEmpty()) {
+                if (emojiQuery.isNotEmpty() && !chips[2].isOtherLanguage) {
                     EmojiCatalog.suggestForWord(emojiQuery)?.let { em ->
                         chips[2] = SuggestionChipModel(em, em, isEmoji = true)
                     }
@@ -1618,6 +1620,19 @@ class ComposeKeyboardService : InputMethodService(),
             singlishCtx = if (singlishScorer != null) ctx else ""
         }
         return WordPredictorEngine.singlishLexicon(kb.language, singlishCtx, singlishScorer)
+    }
+
+    /**
+     * Подсказки на других включённых языках (gedara на английской → ගෙදර). Словарь другого языка грузится только
+     * списком частых слов и только если набор идёт латиницей: на сингальской Wijesekara английский не нужен.
+     */
+    private fun prepareCrossLanguages() {
+        val s = settings
+        val sources = if (s.crossLanguage) WordPredictorEngine.crossSourcesFor(Languages.enabled(s), s.crossLanguageOff) else emptyList()
+        WordPredictorEngine.crossSources = sources
+        val lang = kb.language
+        if (!WordPredictorEngine.typesLatin(lang)) return
+        for (src in sources) if (src.groupKey != lang.groupKey) WordPredictorEngine.prepareLite(this, src)
     }
 
     /** Последние ~96 символов контекста перед набираемым словом — для нейросети NeuralLM. */
@@ -2320,6 +2335,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (!lang.hasCase && kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
         WordPredictorEngine.prepare(this, lang)
         Cjk.prepare(this, lang)
+        prepareCrossLanguages()
         // проверка правописания в приложении следует за подтипом — переключаем его вместе с языком
         if (syncSubtype && !Subtypes.switchTo(this, lang)) {
             val enabled = Languages.enabled(settings)
