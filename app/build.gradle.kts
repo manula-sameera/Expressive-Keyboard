@@ -53,8 +53,8 @@ android {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "11.8.1"
+        versionCode = 54
+        versionName = "11.9.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -474,4 +474,6 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:$onnxRuntimeVersion")
 
     testImplementation("junit:junit:4.13.2")
+    // org.json в юнит-тестах: в android.jar только заглушки
+    testImplementation("org.json:json:20240303")
 }

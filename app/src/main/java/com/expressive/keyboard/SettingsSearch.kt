@@ -159,6 +159,7 @@ object SettingsSearch {
         // Языки и словарь
         add(SettingsPage.LANGUAGES, "Языки", "раскладки добавить язык словарь languages", target = "")
         add(SettingsPage.LANGUAGES, "Урду (Индия)", "urdu india урду индия ur-in", target = "Добавить язык")
+        add(SettingsPage.LANGUAGES, "Wijesekara, Smart Wijesekara, Singlish — раскладки сингальского", "sinhala layouts wijesekara smart helakuru singlish сингальский раскладки සිංහල", target = "Добавить язык")
         add(SettingsPage.LANGUAGES, "Сингальский (Singlish)", "sinhala singlish phonetic gedara ගෙදර сингальский", target = "Добавить язык")
         add(SettingsPage.LANGUAGES, "Бенгальский (фонетический)", "bangla bengali phonetic avro amar আমার бенгальский фонетический", target = "Добавить язык")
         add(SettingsPage.LANGUAGES, "Раскладка языка", "своя раскладка qwerty йцукен layout", target = "Включённые языки")

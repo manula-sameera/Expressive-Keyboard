@@ -527,6 +527,8 @@ object KeyboardPrefs {
         if (listener != null) return
         val sp = prefs(context)
         SecretBox.migrate(sp)
+        Languages.migrateSmartWijesekara(sp.getString("languages", "").orEmpty(), sp.getString("lang_layouts", "").orEmpty())
+            ?.let { (langs, layouts) -> sp.edit().putString("languages", langs).putString("lang_layouts", layouts).apply() }
         if (!sp.contains("float_key_height_dp") && sp.contains("key_height_dp")) {
             val previousHeight = runCatching { sp.getFloat("key_height_dp", 54f) }.getOrDefault(54f)
             sp.edit().putFloat("float_key_height_dp", (previousHeight * 0.86f).coerceIn(28f, 68f)).apply()
