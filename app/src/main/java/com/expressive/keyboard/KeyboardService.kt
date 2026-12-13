@@ -1656,7 +1656,7 @@ class ComposeKeyboardService : InputMethodService(),
     private fun isWordLetter(ch: Char): Boolean {
         if (ch.isLetter() || (ch == Languages.ZERO_WIDTH_NON_JOINER && kb.language.id == "fa")) return true
         // ්‍ය и ්‍ර: невидимый ZWJ внутри сингальского слова, иначе слово рвётся на этих знаках
-        if (ch == '\u200D' && kb.language.id == "si") return true
+        if (ch == '\u200D' && kb.language.dict == "si") return true
         val t = Character.getType(ch)
         return t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt()
     }
@@ -2489,13 +2489,13 @@ class ComposeKeyboardService : InputMethodService(),
                                 myanmarPending = e.pending
                                 translatorReplace(c - e.delete, c, e.insert)
                             }
-                            kb.language.id == "si" -> {
+                            kb.language.isWijesekara -> {
                                 val e = SinhalaInput.edit(pi.substring(0, c), text, settings.sinhalaVisual, sinhalaPending)
                                 sinhalaPending = e.pending
                                 translatorReplace(c - e.delete, c, e.insert)
                             }
                             text == "-" && c > 0 && pi[c - 1] == '-' && settings.dashMerge -> translatorReplace(c - 1, c, "—")
-                            kb.language.id == "si" -> {
+                            kb.language.isWijesekara -> {
                                 val e = SinhalaInput.edit(pi.substring(0, c), text, settings.sinhalaVisual, sinhalaPending)
                                 sinhalaPending = e.pending
                                 translatorReplace(c - e.delete, c, e.insert)
@@ -2506,13 +2506,13 @@ class ComposeKeyboardService : InputMethodService(),
                         val e = MyanmarInput.edit(pi, text, settings.myanmarVisual, myanmarPending)
                         myanmarPending = e.pending
                         pi.dropLast(e.delete) + e.insert
-                    } else if (kb.language.id == "si") {
+                    } else if (kb.language.isWijesekara) {
                         val e = SinhalaInput.edit(pi, text, settings.sinhalaVisual, sinhalaPending)
                         sinhalaPending = e.pending
                         pi.dropLast(e.delete) + e.insert
                     } else if (text == "-" && pi.endsWith('-') && settings.dashMerge) pi.dropLast(1) + "—" else pi + text
                 } else {
-                    if (typed.isNotEmpty() && (kb.language.id != "my" || !typeMyanmar(typed)) && (kb.language.id != "si" || !typeSinhala(typed, pendingTouch))) {
+                    if (typed.isNotEmpty() && (kb.language.id != "my" || !typeMyanmar(typed)) && (!kb.language.isWijesekara || !typeSinhala(typed, pendingTouch))) {
                         typeCharacter(typed, pendingTouch, typingShift)
                     }
                 }

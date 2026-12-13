@@ -48,11 +48,17 @@ class KeyboardLanguage(
      * Свои подсказки на клавишах (как в Helakuru): маленький знак есть только у этих клавиш, и удержание выбирает
      * его по умолчанию. null — подсказка из вариантов удержания (цифра верхнего ряда, буква с Shift…).
      */
-    val hints: Map<String, String>? = null
+    val hints: Map<String, String>? = null,
+    /**
+     * Название раскладки внутри языка (как в Gboard: язык → раскладки). Каждая раскладка — отдельная клавиатура,
+     * которую включают и переключают сама по себе. null — название берётся из скобок в названии языка.
+     */
+    val layoutName: String? = null
 ) {
     /** Тот же язык (словарь, голос, перевод) с другими рядами букв. */
     fun withRows(newRows: List<List<String>>): KeyboardLanguage = KeyboardLanguage(
-        id, label, spaceLabel, title, locale, newRows, shiftMap, accents, dict, hasCase, composer, autoCorrect, rtl, fromPlugin, true, hints
+        id, label, spaceLabel, title, locale, newRows, shiftMap, accents, dict, hasCase, composer, autoCorrect, rtl, fromPlugin, true, hints,
+        layoutName
     )
 
     /** Язык правил и словаря: все английские варианты ведут себя как "en". */
@@ -61,6 +67,24 @@ class KeyboardLanguage(
     override fun equals(other: Any?): Boolean = other is KeyboardLanguage && other.id == id && other.fromPlugin == fromPlugin
     override fun hashCode(): Int = id.hashCode()
     override fun toString(): String = id
+
+    /** Сингальская раскладка с буквами на клавишах (Wijesekara или «умная»): ෙ перед согласной, ZWJ в ්‍ර и т. п. */
+    val isWijesekara: Boolean get() = dict == "si" && composer == Composer.NONE && fromPlugin == null
+
+    /** Язык, в который входит раскладка: "si" для si, si-smart и si-singlish, "en" для всех английских. */
+    val groupKey: String get() = locale.substringBefore('-').substringBefore('_').lowercase().ifBlank { id.substringBefore('-') }
+
+    /** Название раскладки внутри языка: «Smart Wijesekara», «United Kingdom», «Phonetic»… */
+    fun layoutTitle(): String {
+        layoutName?.let { return tr(it) }
+        val t = displayTitle()
+        if (t.endsWith(")") && " (" in t) return t.substringAfterLast(" (").dropLast(1)
+        // «Английский» без скобок: раскладку называет страна из локали (США, Индия…)
+        val country = runCatching {
+            java.util.Locale.forLanguageTag(locale).getDisplayCountry(if (I18n.isEnglish) java.util.Locale.ENGLISH else java.util.Locale.forLanguageTag("ru"))
+        }.getOrNull()
+        return country?.takeIf { it.isNotBlank() } ?: tr("Стандартная")
+    }
 
     /** Название для настроек на языке интерфейса: по-русски из описания, по-английски — из системы. */
     fun displayTitle(): String {
@@ -73,7 +97,8 @@ class KeyboardLanguage(
             Composer.ETHIOPIC -> if (id == "ti") "Tigrinya" else "Amharic"
             Composer.BANGLA_PHONETIC -> "Bangla (Phonetic)"
             Composer.SINGLISH -> "Sinhala (Singlish)"
-            else -> name?.takeIf { it.isNotBlank() && it != locale } ?: title
+            else -> if (layoutName != null) "${java.util.Locale.forLanguageTag(groupKey).getDisplayLanguage(java.util.Locale.ENGLISH)} (${tr(layoutName)})"
+            else name?.takeIf { it.isNotBlank() && it != locale } ?: title
         }
     }
 
@@ -123,6 +148,27 @@ object Languages {
     )
 
     private val QWERTY = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+
+    /** Сингальская Wijesekara: ряды 11 · 10 · 8, ඤ отдельной клавишей. */
+    val WIJESEKARA = listOf("ු අ ැ ර එ හ ම ස ද ච ඤ", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග")
+
+    /** Сингальская «умная» Wijesekara, как в Helakuru: ряды 10 · 10 · 8, ඤ не отдельной клавишей, а на удержании ක. */
+    val SMART_WIJESEKARA = listOf("ු අ ැ ර එ හ ම ස ද ච", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග")
+
+    /** Сингальская раскладка с буквами на клавишах: у Wijesekara и «умной» Wijesekara общие Shift и удержания. */
+    private fun sinhala(id: String, space: String, title: String, rows: List<String>, layout: String) = L(
+        id, "SI", space, title, "si-LK", rows,
+        accents = "අආඇඈ එඒඓ ඔඕඖ ෙෛොෝෞ දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
+        shift = "ුූ අඋ ැෑ රඍ එඔ හශ මඹ සෂ දධ චඡ ඤඥ ්ෟ ිී ාෘ ෙෆ ටඨ ය්‍ය වළු නණ කඛ තථ ංඞ ජඣ ඩඪ ඉඊ බභ පඵ ලළ ගඝ",
+        dict = "si", hasCase = false,
+        hints = "ු්‍ර දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
+        moreAccents = mapOf("ු" to listOf("්‍ර"))
+    ).withLayoutName(layout)
+
+    private fun KeyboardLanguage.withLayoutName(name: String) = KeyboardLanguage(
+        id, label, spaceLabel, title, locale, rows, shiftMap, accents, dict, hasCase, composer, autoCorrect, rtl, fromPlugin,
+        customLayout, hints, name
+    )
     private val BENGALI_ROWS = listOf(
         "অ আ ই ঈ উ ঊ এ ঐ ও ঔ",
         "ক খ গ ঘ ঙ চ ছ জ ঝ ঞ",
@@ -311,22 +357,16 @@ object Languages {
             shift = "ຫໜ ມໝ ້໊ ່໋ ຍຽ ໃຼ",
             dict = null, hasCase = false, autoCorrect = false
         ),
-        // сингальский: раскладка Wijesekara; «умная» Wijesekara (как в Helakuru) — в «Выбрать раскладку» (SMART_WIJESEKARA).
+        // сингальский — один язык с тремя раскладками (как в Gboard), каждая включается отдельно:
+        // Wijesekara, «умная» Wijesekara (как в Helakuru) и Singlish (латиницей).
         // Знаки удержания как в Helakuru: ඤ — у ක, ඥ — у හ, ්‍ර — у ු; подсказки только у них. ෟ — Shift+්
-        L(
-            "si", "SI", "සිංහල", "Сингальский", "si-LK",
-            listOf("ු අ ැ ර එ හ ම ස ද ච ඤ", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග"),
-            accents = "අආඇඈ එඒඓ ඔඕඖ ෙෛොෝෞ දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
-            shift = "ුූ අඋ ැෑ රඍ එඔ හශ මඹ සෂ දධ චඡ ඤඥ ්ෟ ිී ාෘ ෙෆ ටඨ ය්‍ය වළු නණ කඛ තථ ංඞ ජඣ ඩඪ ඉඊ බභ පඵ ලළ ගඝ",
-            dict = "si", hasCase = false,
-            hints = "ු්‍ර දඳ ඩඬ ගඟ ජඦ ංඃ කඤ හඥ",
-            moreAccents = mapOf("ු" to listOf("්‍ර"))
-        ),
+        sinhala("si", "සිංහල", "Сингальский", WIJESEKARA, "Wijesekara"),
+        sinhala("si-smart", "සිංහල (Smart)", "Сингальский (Smart Wijesekara)", SMART_WIJESEKARA, "Smart Wijesekara"),
         // сингальский латиницей (Singlish): gedara → ගෙදර, варианты выбирает сингальский словарь (см. [SinglishInput])
         L(
             "si-singlish", "SI", "සිංහල (Singlish)", "Сингальский (Singlish)", "si-LK", QWERTY,
             dict = "si", hasCase = true, composer = Composer.SINGLISH, autoCorrect = false
-        ),
+        ).withLayoutName("Singlish (фонетическая)"),
         L(
             "ps", "PS", "پښتو", "Пушту", "ps-AF",
             listOf("ض ص ث ق ف غ ع ه خ ح ج چ", "ش س ی ب ل ا ت ن م ک ګ", "ظ ط ز ر ذ د پ و ږ ژ"),
@@ -396,8 +436,10 @@ object Languages {
         indic("te", "TE", "తెలుగు", "Телугу", "te-IN", 0x300, "te"),
         indic("kn", "KN", "ಕನ್ನಡ", "Каннада", "kn-IN", 0x380, null),
         indic("ml", "ML", "മലയാളം", "Малаялам", "ml-IN", 0x400, "ml"),
-        L("zh", "中", "中文 · 拼音", "Китайский (пиньинь)", "zh-CN", QWERTY, dict = null, hasCase = false, composer = Composer.PINYIN, autoCorrect = false),
-        L("zh-tw", "繁", "中文 · 繁體", "Китайский традиционный (пиньинь)", "zh-TW", QWERTY, dict = null, hasCase = false, composer = Composer.PINYIN, autoCorrect = false),
+        L("zh", "中", "中文 · 拼音", "Китайский (пиньинь)", "zh-CN", QWERTY, dict = null, hasCase = false, composer = Composer.PINYIN, autoCorrect = false)
+            .withLayoutName("Упрощённый · пиньинь"),
+        L("zh-tw", "繁", "中文 · 繁體", "Китайский традиционный (пиньинь)", "zh-TW", QWERTY, dict = null, hasCase = false, composer = Composer.PINYIN, autoCorrect = false)
+            .withLayoutName("Традиционный · пиньинь"),
         L("ja", "あ", "日本語", "Японский (ромадзи → кана)", "ja-JP", QWERTY, dict = null, hasCase = false, composer = Composer.KANA, autoCorrect = false),
         L("br", "BR", "Brezhoneg", "Бретонский", "br-FR", QWERTY, "eê uùü nñ", dict = "br"),
         L("la", "LA", "Latina", "Латынь", "la", QWERTY, "aā eē iī oō uū", dict = null),
@@ -518,6 +560,20 @@ object Languages {
     /** Язык без своей раскладки — как он задан в приложении или плагине. */
     fun original(id: String): KeyboardLanguage? = extra.firstOrNull { it.id == id } ?: builtIn.firstOrNull { it.id == id }
 
+    /** Все раскладки одного языка в порядке списка: для «si» — Wijesekara, Smart Wijesekara и Singlish. */
+    fun layoutsOf(groupKey: String): List<KeyboardLanguage> = all.filter { it.groupKey == groupKey }
+
+    /**
+     * Название языка без раскладки: «Сингальский», «Sinhala». По-русски — из названия первой раскладки языка
+     * (до скобки), по-английски — из системы.
+     */
+    fun groupTitle(groupKey: String): String {
+        val first = all.firstOrNull { it.groupKey == groupKey } ?: return groupKey
+        if (!I18n.isEnglish) return first.title.substringBefore(" (")
+        return runCatching { java.util.Locale.forLanguageTag(groupKey).getDisplayLanguage(java.util.Locale.ENGLISH) }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it != groupKey } ?: first.displayTitle().substringBefore(" (")
+    }
+
     fun enabled(settings: KeyboardSettings): List<KeyboardLanguage> {
         applyUserLayouts(settings.langLayouts)
         return settings.languages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().mapNotNull(::byId)
@@ -555,6 +611,22 @@ object Languages {
             if (rows.size in 1..5 && rows.all { it.size <= 14 }) id to rows else null
         }.toMap()
     }.getOrDefault(emptyMap())
+
+    /**
+     * Раньше «умная» Wijesekara была своей раскладкой сингальского («Выбрать раскладку»), теперь это отдельная
+     * раскладка si-smart. Если у «si» стоит ровно она — меняем si на si-smart в списке языков и убираем свою раскладку.
+     * Возвращает новые (languages, lang_layouts) или null, если менять нечего.
+     */
+    fun migrateSmartWijesekara(languages: String, layouts: String): Pair<String, String>? {
+        val ids = languages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if ("si" !in ids) return null
+        val smart = SMART_WIJESEKARA.map(::parseRowText)
+        if (parseUserLayouts(layouts)["si"] != smart) return null
+        val o = runCatching { JSONObject(layouts) }.getOrNull() ?: return null
+        o.remove("si")
+        val newIds = ids.map { if (it == "si") "si-smart" else it }.distinct()
+        return newIds.joinToString(",") to (if (o.length() == 0) "" else o.toString())
+    }
 
     /** Язык со своей раскладкой, если она задана; иначе он сам. */
     @Synchronized
@@ -600,12 +672,9 @@ object Languages {
             "ЙЦУКЕН + ё ъ" to listOf(RU_ROWS_1 + "ъ", RU_ROWS_2, RU_ROWS_3 + "ё"),
             "ЯВЕРТЫ (фонетическая)" to listOf("явертыуиопшщ", "асдфгчйклэю", "зьцжбнмх"),
             "Smart Wijesekara · සිංහල" to SMART_WIJESEKARA,
-            "Wijesekara · සිංහල" to listOf("ු අ ැ ර එ හ ම ස ද ච ඤ", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග")
+            "Wijesekara · සිංහල" to WIJESEKARA
         )
     }
-
-    /** Сингальская «умная» Wijesekara, как в Helakuru: ряды 10 · 10 · 8, ඤ не отдельной клавишей, а на удержании ක. */
-    val SMART_WIJESEKARA = listOf("ු අ ැ ර එ හ ම ස ද ච", "් ි ා ෙ ට ය ව න ක ත", "ං ජ ඩ ඉ බ ප ල ග")
 
     /** Язык из плагина: { "id", "name", "label", "locale", "rows": ["...", ...], "shift": {..}, "variants": {..} }. */
     fun parse(o: JSONObject, pluginId: String): KeyboardLanguage {

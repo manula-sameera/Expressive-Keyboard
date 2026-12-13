@@ -200,9 +200,11 @@ private class TranslateLang(val code: String, val name: String, val sub: String)
 private fun translateLanguages(settings: KeyboardSettings): Triple<List<TranslateLang>, List<TranslateLang>, List<TranslateLang>> {
     fun of(l: KeyboardLanguage) = TranslateLang(l.id, l.spaceLabel.substringBefore(" · "), l.displayTitle().substringBefore(" ("))
     val english = EnglishVariants.LIST.map { (code, name, sub) -> TranslateLang(code, name, tr(sub)) }
-    val mine = Languages.enabled(settings).filter { !it.id.startsWith("en-") && it.id != "en" }.map(::of)
+    // у языка с несколькими раскладками (сингальский) перевод один — на сам язык, а не на каждую раскладку
+    fun translatable(l: KeyboardLanguage) = !l.id.startsWith("en-") && l.id != "en" && (l.layoutName == null || l.id == l.groupKey)
+    val mine = Languages.enabled(settings).filter(::translatable).map(::of)
     val mineIds = mine.map { it.code }.toSet()
-    val rest = Languages.all.filter { !it.id.startsWith("en-") && it.id != "en" && it.id !in mineIds }.sortedBy { it.displayTitle() }.map(::of)
+    val rest = Languages.all.filter { translatable(it) && it.id !in mineIds }.sortedBy { it.displayTitle() }.map(::of)
     return Triple(mine, english, rest)
 }
 

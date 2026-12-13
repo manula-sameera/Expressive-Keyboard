@@ -176,7 +176,12 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
     @Suppress("UNUSED_VARIABLE") val packProgress = Packs.progress
     var query by remember { mutableStateOf("") }
     var layoutFor by remember { mutableStateOf<String?>(null) }
+    /** Язык, у которого открыт выбор раскладок (как в Gboard: язык → раскладки). */
+    var layoutsOf by remember { mutableStateOf<String?>(null) }
     var showAll by remember { mutableStateOf(false) }
+    // языки с раскладками: ключ языка → его раскладки в порядке списка (у сингальского — три)
+    val groups = remember(Languages.extra) { Languages.all.groupBy { it.groupKey } }
+    fun hasLayouts(lang: KeyboardLanguage) = (groups[lang.groupKey]?.size ?: 1) > 1
 
     fun save(list: List<KeyboardLanguage>) {
         KeyboardPrefs.edit(context) { putString("languages", list.joinToString(",") { it.id }) }
@@ -206,6 +211,7 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
                 LanguageRow(
                     lang,
                     dictState(context, lang, status),
+                    grouped = hasLayouts(lang),
                     trailing = {
                         IconButton(onClick = { layoutFor = lang.id }) {
                             Icon(Icons.Rounded.Keyboard, tr("Раскладка"), tint = if (lang.customLayout) cs.primary else cs.onSurfaceVariant)
@@ -215,6 +221,10 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
                             Box {
                                 IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, tr("Действия с языком")) }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    if (hasLayouts(lang)) DropdownMenuItem(text = { Text(tr("Другие раскладки")) }, onClick = {
+                                        menu = false
+                                        layoutsOf = lang.groupKey
+                                    })
                                     if (i > 0) DropdownMenuItem(text = { Text(tr("Выше")) }, onClick = {
                                         menu = false
                                         save(enabled.toMutableList().also { java.util.Collections.swap(it, i, i - 1) })
@@ -237,7 +247,7 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
         }
     }
     if (enabled.any { it.id == "my" }) MyanmarOrderSection(settings)
-    if (enabled.any { it.id == "si" }) SinhalaOrderSection(settings)
+    if (enabled.any { it.isWijesekara }) SinhalaOrderSection(settings)
     SettingsSection("Добавить язык") {
         GroupItem {
             OutlinedTextField(
@@ -258,20 +268,24 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
                 it.id to "${it.id}|${it.title}|${it.displayTitle()}|${it.spaceLabel}|$english".lowercase()
             }
         }
-        val available = Languages.all.filter { it !in enabled }
-            .filter { lang -> terms.all { searchKeys[lang.id]?.contains(it) == true } }
+        // как в Gboard: в списке языки, а раскладки языка (Wijesekara, Smart Wijesekara, Singlish) выбираются внутри него
+        val available = groups.values.filter { layouts -> layouts.any { it !in enabled } }
+            .filter { layouts -> terms.all { t -> layouts.any { searchKeys[it.id]?.contains(t) == true } } }
         // весь список (больше сотни строк) строится только по просьбе: страница открывается сразу
         val shown = if (terms.isNotEmpty() || showAll) available else available.take(LANGS_PREVIEW)
-        shown.forEach { lang ->
-                key(dictVersion, lang.id) {
-                    LanguageRow(lang, dictState(context, lang, status, enabled = false), trailing = {
-                        FilledTonalIconButton(onClick = {
-                            save(enabled + lang)
-                            if (settings.dictAutoDownload && lang.dict != null && !Dictionaries.isInstalled(context, lang.dict)) download(lang)
-                        }) { Icon(Icons.Rounded.Add, "Добавить") }
-                    }, onDict = null)
-                }
+        shown.forEach { layouts ->
+            val lang = layouts.first()
+            if (layouts.size == 1) key(dictVersion, lang.id) {
+                LanguageRow(lang, dictState(context, lang, status, enabled = false), trailing = {
+                    FilledTonalIconButton(onClick = {
+                        save(enabled + lang)
+                        if (settings.dictAutoDownload && lang.dict != null && !Dictionaries.isInstalled(context, lang.dict)) download(lang)
+                    }) { Icon(Icons.Rounded.Add, "Добавить") }
+                }, onDict = null)
+            } else key(dictVersion, "group:" + lang.groupKey) {
+                LanguageGroupRow(lang.groupKey, layouts, layouts.count { it in enabled }) { layoutsOf = lang.groupKey }
             }
+        }
         if (shown.size < available.size) {
             ActionItem(Icons.Rounded.KeyboardArrowDown, tr("Показать все языки ({0})", available.size), null, onClick = { showAll = true })
         }
@@ -283,6 +297,94 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
         NeuralToggle(settings)
     }
     enabled.firstOrNull { it.id == layoutFor }?.let { lang -> LangLayoutDialog(lang) { layoutFor = null } }
+    layoutsOf?.let { g ->
+        LanguageLayoutsDialog(
+            g, groups[g].orEmpty(), enabled,
+            onToggle = { lang, on ->
+                if (on) {
+                    save(enabled + lang)
+                    if (settings.dictAutoDownload && lang.dict != null && !Dictionaries.isInstalled(context, lang.dict)) download(lang)
+                } else if (enabled.size > 1) save(enabled - lang)
+            },
+            onDismiss = { layoutsOf = null }
+        )
+    }
+}
+
+/** Строка языка с несколькими раскладками в «Добавить язык»: нажатие открывает выбор раскладок. */
+@Composable
+private fun LanguageGroupRow(groupKey: String, layouts: List<KeyboardLanguage>, added: Int, onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    GroupItem(onClick = onOpen) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(cs.secondaryContainer), contentAlignment = Alignment.Center) {
+                Text(layouts.first().label, color = cs.onSecondaryContainer, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(Languages.groupTitle(groupKey), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Text(
+                    layouts.joinToString(" · ") { it.layoutTitle() },
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                if (added > 0) Text(tr("Добавлено раскладок: {0} из {1}", added, layouts.size), style = MaterialTheme.typography.bodySmall, color = cs.primary)
+            }
+            FilledTonalIconButton(onClick = onOpen) { Icon(Icons.Rounded.Add, tr("Выбрать раскладки")) }
+        }
+    }
+}
+
+/**
+ * Раскладки языка, как в Gboard: каждая — отдельная клавиатура со своей строкой в списке включённых,
+ * переключаются они кнопкой смены языка. Галочка добавляет или убирает раскладку.
+ */
+@Composable
+private fun LanguageLayoutsDialog(
+    groupKey: String,
+    layouts: List<KeyboardLanguage>,
+    enabled: List<KeyboardLanguage>,
+    onToggle: (KeyboardLanguage, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Keyboard, null) },
+        title = { Text(Languages.groupTitle(groupKey)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    tr("Каждая раскладка — отдельная клавиатура: включите нужные и переключайтесь между ними кнопкой смены языка."),
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                layouts.forEach { lang ->
+                    val on = lang in enabled
+                    // последнюю включённую раскладку не убрать: без языков клавиатура не работает
+                    val canChange = !on || enabled.size > 1
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = canChange) { onToggle(lang, !on) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = { onToggle(lang, it) }, enabled = canChange)
+                        Column(Modifier.weight(1f)) {
+                            Text(lang.layoutTitle(), style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                            Text(
+                                lang.rows.firstOrNull()?.take(8)?.joinToString(" ").orEmpty(),
+                                style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Готово")) } }
+    )
 }
 
 private const val LANGS_PREVIEW = 12
@@ -362,7 +464,10 @@ private fun ruPackState(context: Context): String? {
 }
 
 @Composable
-private fun LanguageRow(lang: KeyboardLanguage, state: String, trailing: @Composable RowScope.() -> Unit, onDict: (() -> Unit)?) {
+private fun LanguageRow(
+    lang: KeyboardLanguage, state: String, grouped: Boolean = false,
+    trailing: @Composable RowScope.() -> Unit, onDict: (() -> Unit)?
+) {
     val cs = MaterialTheme.colorScheme
     val error = state.startsWith(tr("Ошибка: {0}", ""))
     val canDownload = onDict != null && (state == tr("Словарь не скачан — нажмите, чтобы скачать") || error ||
@@ -377,7 +482,12 @@ private fun LanguageRow(lang: KeyboardLanguage, state: String, trailing: @Compos
                 Text(lang.label, color = cs.onSecondaryContainer, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
             }
             Column(Modifier.weight(1f)) {
-                Text(lang.displayTitle(), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // у языка с раскладками — «Сингальский» и под ним раскладка, как в Gboard
+                Text(
+                    if (grouped) Languages.groupTitle(lang.groupKey) else lang.displayTitle(),
+                    style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+                if (grouped) Text(lang.layoutTitle(), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 Text(
                     state, style = MaterialTheme.typography.bodySmall,
                     color = if (error) cs.error else if (canDownload) cs.primary else cs.onSurfaceVariant

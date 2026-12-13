@@ -5,10 +5,50 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Сингальский: обычная Wijesekara по умолчанию и «умная» (как в Helakuru) в «Выбрать раскладку». */
+/** Сингальский: язык с тремя раскладками, как в Gboard — Wijesekara, «умная» Wijesekara (как в Helakuru) и Singlish. */
 class SinhalaLayoutTest {
     private val si = requireNotNull(Languages.original("si"))
-    private val smart = si.withRows(Languages.SMART_WIJESEKARA.map(Languages::parseRowText))
+    private val smart = requireNotNull(Languages.original("si-smart"))
+    private val singlish = requireNotNull(Languages.original("si-singlish"))
+
+    @Test
+    fun sinhalaIsOneLanguageWithThreeLayouts() {
+        assertEquals(listOf("si", "si-smart", "si-singlish"), Languages.layoutsOf("si").map { it.id })
+        assertEquals(listOf("Wijesekara", "Smart Wijesekara"), listOf(si, smart).map { it.layoutTitle() })
+        assertTrue(si.isWijesekara && smart.isWijesekara)
+        assertFalse(singlish.isWijesekara)
+        // у каждой раскладки свой подтип в системе и своё название на пробеле
+        assertEquals(3, listOf(si, smart, singlish).map { it.spaceLabel }.distinct().size)
+        assertTrue(Languages.groupTitle("si") in setOf("Сингальский", "Sinhala"))
+        // все раскладки — один словарь
+        assertTrue(listOf(si, smart, singlish).all { it.dict == "si" })
+        // Smart Wijesekara — как Wijesekara, только ряды другие
+        assertEquals(si.shiftMap, smart.shiftMap)
+        assertEquals(si.accents, smart.accents)
+        assertFalse(smart.customLayout)
+    }
+
+    @Test
+    fun otherLanguagesGroupedByLocale() {
+        assertTrue(Languages.layoutsOf("en").size > 1)
+        assertEquals(listOf("zh", "zh-tw"), Languages.layoutsOf("zh").map { it.id })
+        assertEquals(1, Languages.layoutsOf("ru").size)
+        assertTrue(Languages.layoutsOf("bn").any { it.id == "bn-phonetic" })
+    }
+
+    @Test
+    fun oldSmartWijesekaraCustomLayoutMovesToItsOwnLayout() {
+        val smartRows = org.json.JSONArray(Languages.SMART_WIJESEKARA.map { org.json.JSONArray(Languages.parseRowText(it)) }).toString()
+        val layouts = """{"si":$smartRows,"ru":["йцукенгшщзх","фывапролджэ","ячсмитьбю"]}"""
+        val (langs, rest) = requireNotNull(Languages.migrateSmartWijesekara("ru,si,en", layouts))
+        assertEquals("ru,si-smart,en", langs)
+        assertFalse(Languages.parseUserLayouts(rest).containsKey("si"))
+        assertTrue(Languages.parseUserLayouts(rest).containsKey("ru"))
+        // своя, не «умная» раскладка у si и языки без si не трогаются
+        assertEquals(null, Languages.migrateSmartWijesekara("ru,si", """{"si":["ු අ ැ"]}"""))
+        assertEquals(null, Languages.migrateSmartWijesekara("ru,en", layouts))
+        assertEquals(null, Languages.migrateSmartWijesekara("si", ""))
+    }
 
     private fun chars(lang: KeyboardLanguage) = Languages.buildRows(lang).flatMap { it.keys }.filter { it.type == KeyType.CHARACTER }
     private fun key(lang: KeyboardLanguage, label: String) = chars(lang).single { it.label == label }
