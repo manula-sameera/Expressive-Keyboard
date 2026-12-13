@@ -408,6 +408,30 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
         ) {
             KeyboardPrefs.edit(context) { putBoolean("emoji_suggestions", it) }
         }
+        val crossGroups = remember(settings.languages, settings.langLayouts, Languages.extra) {
+            Languages.enabled(settings).groupBy { it.groupKey }.filter { (_, l) -> WordPredictorEngine.canSuggestAcross(l) }.keys.toList()
+        }
+        if (crossGroups.size >= 2) {
+            ToggleItem(
+                Icons.Rounded.Translate, "Подсказки на других языках",
+                "Слова включённых языков при наборе латиницей на любой раскладке: gedara на английской → ගෙදර",
+                settings.crossLanguage
+            ) { KeyboardPrefs.edit(context) { putBoolean("cross_language", it) } }
+            AnimatedVisibility(settings.crossLanguage) {
+                Column {
+                    for (g in crossGroups) {
+                        ToggleItem(
+                            Icons.Rounded.Language, Languages.groupTitle(g),
+                            "Подсказывать слова этого языка на других раскладках",
+                            g !in settings.crossLanguageOff
+                        ) { on ->
+                            val off = if (on) settings.crossLanguageOff - g else settings.crossLanguageOff + g
+                            KeyboardPrefs.edit(context) { putString("cross_language_off", off.sorted().joinToString(",")) }
+                        }
+                    }
+                }
+            }
+        }
         ToggleItem(
             Icons.Rounded.TouchApp, "Динамические зоны клавиш",
             "Как на iPhone: касание у края клавиши засчитывается за букву, которая лучше подходит к слову. Середина клавиши — всегда она сама",
