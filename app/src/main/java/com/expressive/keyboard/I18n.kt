@@ -851,6 +851,7 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     "Найти эмодзи: кот, сердце, smile…" to "Find emoji: cat, heart, smile…",
     "Ничего не найдено" to "Nothing found",
     "Скопируйте текст или картинку — они появятся здесь" to "Copy text or an image — it will appear here",
+    "Скрытое содержимое · нажмите, чтобы вставить" to "Sensitive content · tap to paste",
     "Закрепить" to "Pin",
     "Голосовой ввод" to "Voice input",
     "Настройки мода" to "Mod settings",
