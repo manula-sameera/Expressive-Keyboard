@@ -525,47 +525,81 @@ private fun MorphIndicator(color: Color, modifier: Modifier) {
     LoadingIndicator(modifier = modifier, color = color)
 }
 
-/** Пароли и логины от службы автозаполнения: система сама рисует чипы, мы их только расставляем. */
+/** Пароли, логины и карты от службы автозаполнения: система сама рисует чипы, мы их только расставляем. */
 @Composable
 internal fun InlineSuggestionStrip(views: List<android.view.View>) {
-    // подсказки автозаполнения рисует система на отдельной поверхности поверх окна: обрезка Compose на неё
-    // не действует, и при прокрутке они наезжали на кнопки меню и микрофона. Поэтому без прокрутки:
-    // показываем только те, что целиком помещаются, остальные уводим за пределы экрана
+    // раньше показывали только чипы, целиком помещавшиеся в строку: чип карты широкий, и из нескольких
+    // сохранённых карт был виден один. Теперь строка прокручивается, как в Gboard
     val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-    androidx.compose.ui.layout.Layout(
-        content = {
-            for (v in views) {
-                key(v) {
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { (v.parent as? android.view.ViewGroup)?.removeView(v); v },
-                        modifier = Modifier.wrapContentSize()
-                    )
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { InlineChipScroller(it) },
+        update = { it.setChips(views, gap) },
+        modifier = Modifier.fillMaxWidth().height(40.dp)
+    )
+}
+
+/**
+ * Прокрутка чипов автозаполнения. Чипы рисует система на отдельной поверхности поверх окна, и обрезка
+ * Compose на неё не действует (при прокрутке они наезжали на кнопки меню и микрофона). InlineContentView
+ * передаёт свой clipBounds этой поверхности, поэтому после каждой прокрутки сами обрезаем каждый чип
+ * по видимой части строки, а целиком скрытые прячем.
+ */
+private class InlineChipScroller(context: android.content.Context) : android.widget.HorizontalScrollView(context) {
+    private val row = android.widget.LinearLayout(context).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+    }
+    private var chips: List<android.view.View> = emptyList()
+
+    init {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+        addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+    }
+
+    fun setChips(views: List<android.view.View>, gap: Int) {
+        if (views == chips) return
+        chips = views
+        row.removeAllViews()
+        views.forEachIndexed { i, v ->
+            (v.parent as? android.view.ViewGroup)?.removeView(v)
+            row.addView(
+                v,
+                android.widget.LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    if (i > 0) marginStart = gap
                 }
-            }
-        },
-        modifier = Modifier.fillMaxWidth().height(40.dp).clipToBounds()
-    ) { measurables, constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val placeables = measurables.map { it.measure(loose) }
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            var x = 0
-            var hidden = false
-            for (p in placeables) {
-                val y = (constraints.maxHeight - p.height) / 2
-                if (!hidden && x + p.width <= constraints.maxWidth) {
-                    p.place(x, y)
-                    x += p.width + gap
-                } else {
-                    hidden = true
-                    p.place(OFFSCREEN_PX, y)
-                }
+            )
+        }
+        scrollTo(0, 0)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        clipChips()
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        clipChips()
+    }
+
+    private fun clipChips() {
+        val left = scrollX
+        val right = scrollX + width
+        for (v in chips) {
+            if (v.parent !== row || v.width == 0) continue
+            val from = maxOf(left, v.left) - v.left
+            val to = minOf(right, v.right) - v.left
+            if (to <= from) {
+                v.visibility = INVISIBLE
+            } else {
+                v.visibility = VISIBLE
+                v.clipBounds = if (from == 0 && to == v.width) null else android.graphics.Rect(from, 0, to, v.height)
             }
         }
     }
 }
-
-/** Куда уводить подсказки, которые не поместились: за любой экран. */
-private const val OFFSCREEN_PX = 100_000
 
 /** Панель редактирования: курсор, выделение, копировать, вставить, отменить/повторить. Стрелки повторяются при удержании. */
 @Composable

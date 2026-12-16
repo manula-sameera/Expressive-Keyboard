@@ -827,6 +827,8 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
         settings.clipboardPinnedTop -> pinned + unpinned
         else -> unpinned + pinned
     }
+    // скрытая запись (IS_SENSITIVE): пароль или код — точками, только в памяти
+    val secret = state.secretClip?.takeIf { settings.clipboardHistory && !activeOnlyPinned }
     val needPhotoPerm = !isolated && settings.clipScreenshots && !settings.clipScreenshotsBannerDismissed && !settings.incognito && !ClipStore.hasPhotoAccess(context)
     Column(
         modifier = Modifier.fillMaxSize().panelSurface(palette).padding(10.dp),
@@ -854,7 +856,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
                     )
                 }
             }
-            if (!activeOnlyPinned && items.size > pinned.size) {
+            if (!activeOnlyPinned && (items.size > pinned.size || secret != null)) {
                 PillButton(tr("Очистить"), palette.func, palette.onFunc, font) { actions.clearClipboard() }
             }
         }
@@ -895,7 +897,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
                 }
             }
         }
-        if (items.isEmpty()) {
+        if (items.isEmpty() && secret == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(tr("Скопируйте текст или картинку — они появятся здесь"), color = palette.muted, fontFamily = font)
             }
@@ -906,6 +908,11 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (secret != null) {
+                    item(key = "secret_clip", span = { GridItemSpan(maxLineSpan) }) {
+                        SecretClipTile(actions, palette, font)
+                    }
+                }
                 gridItems(items, key = { it }) { t ->
                     val isPinned = t in pinned
                     val image = ClipImages.isImage(t)
@@ -947,6 +954,32 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
                 }
             }
         }
+    }
+}
+
+/** Скрытая запись буфера: содержимое не показываем, нажатие — вставить, ✕ — убрать. */
+@Composable
+private fun SecretClipTile(actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(palette.onLetter.copy(alpha = 0.07f).compositeOver(palette.letter))
+            .clickable { actions.pasteSecretClip() }
+            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(Icons.Rounded.Lock, null, tint = palette.muted, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "••••••••", color = palette.onLetter, fontFamily = font,
+                fontSize = 16.sp, maxLines = 1
+            )
+            Text(tr("Скрытое содержимое · нажмите, чтобы вставить"), color = palette.muted, fontFamily = font, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(
+            Modifier.size(28.dp).clip(CircleShape).clickable { actions.removeSecretClip() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Close, tr("Удалить"), tint = palette.muted, modifier = Modifier.size(16.dp)) }
     }
 }
 

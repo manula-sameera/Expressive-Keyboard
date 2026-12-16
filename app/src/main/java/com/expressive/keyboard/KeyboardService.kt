@@ -198,6 +198,8 @@ class ComposeKeyboardService : InputMethodService(),
     private val removedClipsInSession = HashSet<String>()
     private var clipClearedInSession = false
     private var clipOfferAt = 0L
+    /** Когда скопирована скрытая запись буфера (kb.secretClip). */
+    private var secretClipAt = 0L
     /** Слово, на которое нажали: его варианты в строке подсказок, выбор заменяет слово целиком. */
     private data class TapWord(val start: Int, val end: Int, val word: String)
     private var tapWord: TapWord? = null
@@ -792,6 +794,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** Записи старше срока из настройки «Хранить» уходят из истории (закреплённые остаются). */
     private fun expireClips() {
+        if (kb.secretClip != null && System.currentTimeMillis() - secretClipAt !in 0..SECRET_CLIP_MS) kb.secretClip = null
         val old = ClipStore.expired(kb.clipboard, settings).filter { it !in kb.pinnedClips }
         if (old.isEmpty()) return
         kb.clipboard.removeAll(old.toSet())
@@ -3244,6 +3247,7 @@ class ComposeKeyboardService : InputMethodService(),
             ClipStore.forget(it)
         }
         kb.clipboard.retainAll(keep)
+        kb.secretClip = null
         if (kb.clipOffer?.let { it !in keep } == true) clearClipOffer()
         markCurrentSystemClipDismissed()
         ClipStore.save(this, kb.clipboard, immediate = true)
@@ -3334,6 +3338,18 @@ class ComposeKeyboardService : InputMethodService(),
             HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
             if (commitEditorText(entry)) clearClipOffer()
         } else if (settings.clipboardHistory && !flags.isPassword && !settings.incognito) commitClip(entry)
+    }
+
+    override fun pasteSecretClip() {
+        val entry = kb.secretClip ?: return
+        HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
+        if (commitEditorText(entry) && kb.clipOfferSecret && kb.clipOffer == entry) clearClipOffer()
+    }
+
+    override fun removeSecretClip() {
+        HapticsEngine.tick(this, inputView, settings)
+        if (kb.clipOfferSecret && kb.clipOffer == kb.secretClip) clearClipOffer()
+        kb.secretClip = null
     }
 
     override fun pasteClipPart(text: String) {
@@ -3646,7 +3662,7 @@ class ComposeKeyboardService : InputMethodService(),
         ClipStore.save(this, kb.clipboard)
         // скопировали только что — предложить вставить (как в Gboard)
         val now = System.currentTimeMillis()
-        if (!flags.isPassword && (!ClipImages.isImage(entry) || stamp > 0 && now - stamp in 0..CLIP_OFFER_MS)) {
+        if (!(flags.isPassword && kb.windowVisible) && (!ClipImages.isImage(entry) || stamp > 0 && now - stamp in 0..CLIP_OFFER_MS)) {
             kb.clipOffer = entry
             kb.clipOfferSecret = false
             kb.clipOfferCollapsed = false
@@ -3709,8 +3725,9 @@ class ComposeKeyboardService : InputMethodService(),
         // пароль из менеджера паролей: в историю и к модам не попадает, но один раз предлагается вставить
         // (скрытым, как в Gboard) — в том числе в поле пароля
         if (offerSecretClip()) return
-        // поле пароля: скопированное не попадает ни в историю, ни к модам
-        if (flags.isPassword) return
+        // поле пароля: скопированное не попадает ни в историю, ни к модам. Пока клавиатура скрыта, flags
+        // остались от прошлого поля: иначе всё, что копировали после ввода пароля, терялось
+        if (flags.isPassword && kb.windowVisible) return
         if (!s.clipboardHistory) {
             if (kb.clipboard.isNotEmpty()) {
                 kb.clipboard.clear()
@@ -3764,10 +3781,19 @@ class ComposeKeyboardService : InputMethodService(),
         if (desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE") != true) return false
         val stamp = if (Build.VERSION.SDK_INT >= 26) desc.timestamp else 0L
         if (stamp != 0L && stamp == lastClipStamp) return true
-        lastClipStamp = stamp
         val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim()
+        // пока клавиатура скрыта, система может отдать пустую запись — не помечаем её прочитанной, перечитаем позже
+        if (text.isNullOrEmpty()) return true
+        if (stamp == 0L && kb.secretClip == text) return true
+        lastClipStamp = stamp
         val now = System.currentTimeMillis()
-        if (!text.isNullOrEmpty() && stamp > 0 && now - stamp in 0..CLIP_OFFER_MS) {
+        // в панели буфера — точками и только в памяти: раньше такие записи (пароли, коды из СМС, данные
+        // из банковских приложений) просто пропадали, и казалось, что копирование не сработало
+        if (settings.clipboardHistory) {
+            kb.secretClip = text
+            secretClipAt = if (stamp > 0) stamp else now
+        }
+        if (stamp > 0 && now - stamp in 0..CLIP_OFFER_MS) {
             kb.clipOffer = text
             kb.clipOfferSecret = true
             kb.clipOfferCollapsed = false

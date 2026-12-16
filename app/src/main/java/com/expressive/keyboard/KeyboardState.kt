@@ -206,6 +206,8 @@ class KeyboardState {
     var clipOfferCollapsed by mutableStateOf(false)
     /** Предложенная вставка — пароль (IS_SENSITIVE): показывается точками, не сохраняется. */
     var clipOfferSecret by mutableStateOf(false)
+    /** Последняя запись с флагом IS_SENSITIVE (пароль, код): только в памяти, в панели буфера показывается точками. */
+    var secretClip by mutableStateOf<String?>(null)
     var passwordField by mutableStateOf(false)
     /** Закреплённые записи буфера: хранятся на диске и не стираются кнопкой «Очистить». */
     val pinnedClips = mutableStateListOf<String>()
@@ -262,6 +264,10 @@ interface KeyboardActions {
     /** Быстрая вставка последней записи буфера одним нажатием. */
     fun quickPasteClipboard() {}
     fun pasteClipOffer() {}
+    /** Вставить скрытую запись (IS_SENSITIVE) из панели буфера. */
+    fun pasteSecretClip() {}
+    /** Убрать скрытую запись из панели буфера. */
+    fun removeSecretClip() {}
     /** Вставить часть предложенной записи: код, ссылку, почту или телефон из длинного текста. */
     fun pasteClipPart(text: String) {}
     fun dismissClipOffer() {}
@@ -346,6 +352,8 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun commitClip(entry: String) = guard { a.commitClip(entry) }
     override fun quickPasteClipboard() = guard { a.quickPasteClipboard() }
     override fun pasteClipOffer() = guard { a.pasteClipOffer() }
+    override fun pasteSecretClip() = guard { a.pasteSecretClip() }
+    override fun removeSecretClip() = guard { a.removeSecretClip() }
     override fun pasteClipPart(text: String) = guard { a.pasteClipPart(text) }
     override fun dismissClipOffer() = guard { a.dismissClipOffer() }
     override fun globeHold() = guard { a.globeHold() }
@@ -595,5 +603,7 @@ class VoiceInput(
 
 /** Сколько живёт предложение вставить только что скопированное (или только что сделанный скриншот). */
 internal const val CLIP_OFFER_MS = 5 * 60_000L
+/** Сколько скрытая запись (IS_SENSITIVE) остаётся в панели буфера. */
+internal const val SECRET_CLIP_MS = 60 * 60_000L
 /** Сколько минимум показывается анимация улучшения текста. */
 internal const val MIN_AI_ANIM_MS = 700L
