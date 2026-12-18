@@ -185,6 +185,7 @@ object SettingsSearch {
         add(SettingsPage.TYPING, "Знаки после пробела", "умная пунктуация smart punctuation")
         add(SettingsPage.TYPING, "Два дефиса — длинное тире", "тире дефис dash merge")
         add(SettingsPage.TYPING, "Калькулятор", "считать ответ после равно = calculator", target = "Ответ после знака «=»|Калькулятор")
+        add(SettingsPage.TYPING, "Автозаполнение в клавиатуре", "автозаполнение пароли логины чипы google autofill passwords", target = "Автозаполнение в клавиатуре|Автозаполнение")
         add(SettingsPage.TYPING, "Инкогнито", "приватный режим не запоминать слова буфер incognito")
         add(SettingsPage.TYPING, "Инкогнито в приватных вкладках", "авто инкогнито браузер chrome private tab auto incognito")
         add(SettingsPage.TYPING, "Исправление текста ИИ", "нейросеть ai gemini claude openai groq openrouter languagetool api ключ", target = "Исправление текста ИИ|ИИ")
