@@ -1387,6 +1387,9 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     "Скрыта: подсказки выключены, поэтому панель функций видна всегда" to "Hidden: suggestions are off, so the tools panel is always shown",
     // встроенные плагины и моды: имена, описания, действия, панели и настройки
     "Калькулятор" to "Calculator",
+    "Автозаполнение" to "Autofill",
+    "Автозаполнение в клавиатуре" to "Autofill in keyboard",
+    "Пароли, логины и карты из Google и других менеджеров — чипами над клавиатурой. Выключите, если чипы не появляются: тогда служба автозаполнения покажет своё меню у поля." to "Passwords, logins and cards from Google and other managers as chips above the keys. Turn off if chips don't appear: the autofill service will then show its own menu by the field.",
     "Заметки" to "Notes",
     "Ёлочки «»" to "Smart quotes",
     "Студия" to "Studio",

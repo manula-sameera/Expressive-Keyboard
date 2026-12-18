@@ -687,6 +687,9 @@ class ComposeKeyboardService : InputMethodService(),
     /** Просим у службы автозаполнения (Google Пароли и др.) подсказки для поля — как Gboard. */
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? = runCatching {
+        // попросив подсказки, клавиатура забирает их у службы: её собственное меню у поля уже не появится.
+        // Поэтому просим, только если точно есть где показать чипы
+        if (!canShowInlineSuggestions()) return@runCatching null
         val d = resources.displayMetrics.density
         val p = KeyboardGeometry.palette
         val chipColor = (p?.func ?: androidx.compose.ui.graphics.Color(0xFF3A3F4B)).toArgb()
@@ -714,6 +717,12 @@ class ComposeKeyboardService : InputMethodService(),
         InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
     }.getOrNull()
 
+    /** Есть ли где показать чипы автозаполнения: включены в настройках и видна верхняя панель. */
+    private fun canShowInlineSuggestions(): Boolean {
+        val s = settings
+        return s.autofillInline && s.showHeader
+    }
+
     /** Подсказки пришли: раздуваем их в View и показываем в строке подсказок. */
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
@@ -721,6 +730,10 @@ class ComposeKeyboardService : InputMethodService(),
         // каждый ответ — своё поколение: подсказки, раздутые для прошлого поля (или после ухода из поля),
         // приходят асинхронно и не должны заменить подсказки нового поля
         val gen = ++inlineGeneration
+        if (!canShowInlineSuggestions()) {
+            kb.inlineSuggestions = emptyList()
+            return false
+        }
         if (list.isEmpty()) {
             kb.inlineSuggestions = emptyList()
             return true

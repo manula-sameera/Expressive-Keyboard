@@ -253,6 +253,12 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             "Например, 199+123= показывает 322. Нажмите на ответ, чтобы вставить его.", settings.inlineCalculator
         ) { KeyboardPrefs.edit(context) { putBoolean("inline_calculator", it) } }
     }
+    if (part == SettingsPage.TYPING && Build.VERSION.SDK_INT >= 30) SettingsSection("Автозаполнение") {
+        ToggleItem(Icons.Rounded.Key, "Автозаполнение в клавиатуре",
+            "Пароли, логины и карты из Google и других менеджеров — чипами над клавиатурой. Выключите, если чипы не появляются: " +
+                "тогда служба автозаполнения покажет своё меню у поля.", settings.autofillInline
+        ) { KeyboardPrefs.edit(context) { putBoolean("autofill_inline", it) } }
+    }
     if (part == SettingsPage.GESTURES) SettingsSection("Удобства") {
         ToggleItem(Icons.Rounded.DataArray, "Парные скобки", "( [ { « сразу закрываются, курсор встаёт внутрь", settings.autoPair) {
             KeyboardPrefs.edit(context) { putBoolean("auto_pair", it) }
