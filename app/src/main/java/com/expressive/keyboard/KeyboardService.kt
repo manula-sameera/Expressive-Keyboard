@@ -718,20 +718,30 @@ class ComposeKeyboardService : InputMethodService(),
     @RequiresApi(Build.VERSION_CODES.R)
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
         val list = response.inlineSuggestions
+        // каждый ответ — своё поколение: подсказки, раздутые для прошлого поля (или после ухода из поля),
+        // приходят асинхронно и не должны заменить подсказки нового поля
+        val gen = ++inlineGeneration
         if (list.isEmpty()) {
             kb.inlineSuggestions = emptyList()
             return true
         }
         val views = arrayOfNulls<View>(list.size)
         var left = list.size
+        fun done() {
+            if (--left == 0 && gen == inlineGeneration) {
+                // закреплённые подсказки (значок службы автозаполнения) — в конец, как у Gboard
+                kb.inlineSuggestions = list.indices.filter { views[it] != null }
+                    .sortedBy { if (list[it].info.isPinned) 1 else 0 }.map { views[it]!! }
+            }
+        }
         val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         list.forEachIndexed { i, s ->
             runCatching {
                 s.inflate(this, size, mainExecutor) { v ->
                     views[i] = v
-                    if (--left == 0) kb.inlineSuggestions = views.filterNotNull()
+                    done()
                 }
-            }.onFailure { if (--left == 0) kb.inlineSuggestions = views.filterNotNull() }
+            }.onFailure { done() }
         }
         return true
     }
@@ -743,6 +753,7 @@ class ComposeKeyboardService : InputMethodService(),
         redoDeletedText = null
         invalidatePredictions()
         inputGeneration++
+        inlineGeneration++
         kb.inlineSuggestions = emptyList()
         composing = ""
         composingStart = -1
@@ -1143,6 +1154,8 @@ class ComposeKeyboardService : InputMethodService(),
     private val selectionHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var deferredSelection = false
     private var inputGeneration = 0
+    /** Поколение ответов автозаполнения: поздние подсказки прошлого поля отбрасываются. */
+    private var inlineGeneration = 0
 
     override fun onUpdateSelection(
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
