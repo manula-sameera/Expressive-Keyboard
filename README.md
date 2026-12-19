@@ -5,13 +5,11 @@ keyboard built with Kotlin, Jetpack Compose and Material 3 Expressive. This fork
 keyboard for Sri Lanka: proper Sinhala layouts, Singlish typing with Sinhala suggestions, an optional Sinhala
 AI model, Sri Lankan themes and festival effects, and a much smaller download.
 
-<!-- MEDIA:hero
 <p>
   <img src="docs/media/screenshots/keyboard-wijesekara.png" width="250" alt="Wijesekara layout">
   <img src="docs/media/screenshots/keyboard-singlish.png" width="250" alt="Singlish with Sinhala suggestions">
   <img src="docs/media/screenshots/theme-ceylon-tea.png" width="250" alt="Ceylon Tea theme">
 </p>
--->
 
 ## Download
 
@@ -47,14 +45,12 @@ simpler phone layout, and many just type Singlish on QWERTY.
   (If you made this layout yourself in an earlier version, it is moved over automatically.)
 - **Singlish:** an English QWERTY keyboard that turns what you type into Sinhala (see below).
 
-<!-- MEDIA:layouts
 <p>
   <img src="docs/media/screenshots/keyboard-wijesekara.png" width="250" alt="Wijesekara">
   <img src="docs/media/screenshots/keyboard-smart-wijesekara.png" width="250" alt="Smart Wijesekara">
   <img src="docs/media/screenshots/keyboard-singlish.png" width="250" alt="Singlish">
 </p>
 <p><img src="docs/media/screenshots/settings-sinhala-layouts.png" width="250" alt="Choosing Sinhala layouts"></p>
--->
 
 ### Singlish to Sinhala suggestions
 
@@ -66,9 +62,7 @@ rather send real Sinhala.
   so several spellings of the same sound still find the right word.
 - Tap a suggestion, or press space to take the first one.
 
-<!-- MEDIA:singlish
 <p><img src="docs/media/sinhala-ai/singlish-suggestions.gif" width="300" alt="Typing gedara gives ගෙදර"></p>
--->
 
 ### Optional AI suggestions, now with Sinhala
 
@@ -85,13 +79,11 @@ for people who never use AI. A good Sinhala model also did not exist in the app.
 - Downloads are checked with SHA-256. With the switch off, nothing is downloaded and the keyboard uses the
   normal dictionary suggestions.
 
-<!-- MEDIA:sinhala-ai
 <p>
   <img src="docs/media/sinhala-ai/next-word.gif" width="300" alt="Sinhala next-word prediction">
   <img src="docs/media/sinhala-ai/word-completion.gif" width="300" alt="Sinhala word completion">
 </p>
 <p><img src="docs/media/screenshots/settings-neural-predictions.png" width="250" alt="Neural predictions setting"></p>
--->
 
 ### Seasonal effects
 
@@ -105,23 +97,23 @@ Poya, Deepavali and Eid dates are worked out from the moon each year, so there i
 
 | Effect | When (automatic mode) | Preview |
 |---|---|---|
-| New Year fireworks | 31 Dec and 1 Jan | <!-- MEDIA <img src="docs/media/seasonal/new-year.gif" width="200"> --> |
-| Independence Day confetti in flag colours | 3 to 5 Feb | <!-- MEDIA <img src="docs/media/seasonal/independence.gif" width="200"> --> |
-| Avurudu food: kokis, kavum, kiribath | 10 to 16 Apr | <!-- MEDIA <img src="docs/media/seasonal/avurudu-food.gif" width="200"> --> |
-| Deepavali lamps and sparks | Deepavali (by the moon) | <!-- MEDIA <img src="docs/media/seasonal/deepavali.gif" width="200"> --> |
-| Ramazan and Hajj: crescent and stars | Eid al-Fitr and Eid al-Adha | <!-- MEDIA <img src="docs/media/seasonal/eid.gif" width="200"> --> |
-| Poya: full moon and araliya flowers | Full moon (Poya) days | <!-- MEDIA <img src="docs/media/seasonal/poya.gif" width="200"> --> |
-| Thai Pongal: sunrise and marigolds | January | <!-- MEDIA <img src="docs/media/seasonal/pongal.gif" width="200"> --> |
-| Hearts | February | <!-- MEDIA <img src="docs/media/seasonal/hearts.gif" width="200"> --> |
-| Nil Manel: blue water lilies | March | <!-- MEDIA <img src="docs/media/seasonal/nil-manel.gif" width="200"> --> |
-| Avurudu: erabadu petals | April | <!-- MEDIA <img src="docs/media/seasonal/avurudu.gif" width="200"> --> |
-| Vesak: kudu lanterns and light strings | May | <!-- MEDIA <img src="docs/media/seasonal/vesak.gif" width="200"> --> |
-| Monsoon rain | June and November | <!-- MEDIA <img src="docs/media/seasonal/monsoon.gif" width="200"> --> |
-| Esala Perahera: elephant procession | July | <!-- MEDIA <img src="docs/media/seasonal/perahera.gif" width="200"> --> |
-| Kites | August | <!-- MEDIA <img src="docs/media/seasonal/kites.gif" width="200"> --> |
-| Fireflies | September | <!-- MEDIA <img src="docs/media/seasonal/fireflies.gif" width="200"> --> |
-| Soap bubbles: Children's Day | October | <!-- MEDIA <img src="docs/media/seasonal/bubbles.gif" width="200"> --> |
-| Christmas snowflakes | December | <!-- MEDIA <img src="docs/media/seasonal/christmas.gif" width="200"> --> |
+| New Year fireworks | 31 Dec and 1 Jan | <img src="docs/media/seasonal/new-year.gif" width="200"> |
+| Independence Day confetti in flag colours | 3 to 5 Feb | <img src="docs/media/seasonal/independence.gif" width="200"> |
+| Avurudu food: kokis, kavum, kiribath | 10 to 16 Apr | <img src="docs/media/seasonal/avurudu-food.gif" width="200"> |
+| Deepavali lamps and sparks | Deepavali (by the moon) | <img src="docs/media/seasonal/deepavali.gif" width="200"> |
+| Ramazan and Hajj: crescent and stars | Eid al-Fitr and Eid al-Adha | <img src="docs/media/seasonal/eid.gif" width="200"> |
+| Poya: full moon and araliya flowers | Full moon (Poya) days | <img src="docs/media/seasonal/poya.gif" width="200"> |
+| Thai Pongal: sunrise and marigolds | January | <img src="docs/media/seasonal/pongal.gif" width="200"> |
+| Hearts | February | <img src="docs/media/seasonal/hearts.gif" width="200"> |
+| Nil Manel: blue water lilies | March | <img src="docs/media/seasonal/nil-manel.gif" width="200"> |
+| Avurudu: erabadu petals | April | <img src="docs/media/seasonal/avurudu.gif" width="200"> |
+| Vesak: kudu lanterns and light strings | May | <img src="docs/media/seasonal/vesak.gif" width="200"> |
+| Monsoon rain | June and November | <img src="docs/media/seasonal/monsoon.gif" width="200"> |
+| Esala Perahera: elephant procession | July | <img src="docs/media/seasonal/perahera.gif" width="200"> |
+| Kites | August | <img src="docs/media/seasonal/kites.gif" width="200"> |
+| Fireflies | September | <img src="docs/media/seasonal/fireflies.gif" width="200"> |
+| Soap bubbles: Children's Day | October | <img src="docs/media/seasonal/bubbles.gif" width="200"> |
+| Christmas snowflakes | December | <img src="docs/media/seasonal/christmas.gif" width="200"> |
 
 Holidays take priority over the monthly effect on their days.
 
@@ -136,7 +128,6 @@ Samsung-like and Nothing-like designs. Pick them in **Settings → Themes**.
 - **HyperOS (Xiaomi):** soft, very round keys and the Xiaomi blue accent.
 - **OxygenOS (OnePlus):** graphite keys and the OnePlus red Enter key.
 
-<!-- MEDIA:themes
 <p>
   <img src="docs/media/screenshots/theme-ceylon-tea.png" width="250" alt="Ceylon Tea">
   <img src="docs/media/screenshots/theme-perahera.png" width="250" alt="Perahera">
@@ -146,7 +137,6 @@ Samsung-like and Nothing-like designs. Pick them in **Settings → Themes**.
   <img src="docs/media/screenshots/theme-hyperos.png" width="250" alt="HyperOS">
   <img src="docs/media/screenshots/theme-oxygenos.png" width="250" alt="OxygenOS">
 </p>
--->
 
 ### Smaller APK
 
@@ -233,9 +223,3 @@ To enable GIF search, put your own Giphy key into `GIPHY_API_KEY` in
 ## License
 
 [MIT](LICENSE)
-
-## Media for this README
-
-Screenshots and GIFs live in [`docs/media`](docs/media): `screenshots/*.png`, `seasonal/*.gif` and
-`sinhala-ai/*.gif`, with the exact names used above. Each slot is wrapped in a `<!-- MEDIA ... -->` comment;
-remove the comment around a slot once its file is committed.
