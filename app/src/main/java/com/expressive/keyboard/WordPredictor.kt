@@ -2167,6 +2167,8 @@ object WordPredictorEngine {
         if (isRejected(uKey(lang, lower))) return null
         val t = touches?.takeIf { it.size == clean.length }
         val prev = previous.trim().lowercase()
+        // имя собственное, набранное строчными (english, sri lanka, monday) — только заглавная буква
+        if (clean == lower && lang.autoCorrect && isProperName(lang, lower)) return properCase(lang, lower)
         // частое слово другого включённого языка (gedara → ගෙදර) — не опечатка своего
         if (typoFix(lang, lower) == null && !isKnown(lower, lang) && keepForOtherLanguage(lower, lang)) return null
         // частая ошибка написания («пожалуста», «извени») — сразу, если вы сами так не пишете
@@ -2188,6 +2190,14 @@ object WordPredictorEngine {
 
     private fun properCase(lang: KeyboardLanguage, w: String): String =
         if (w in (dictFor(lang)?.names ?: emptySet())) w.replaceFirstChar { it.uppercase() } else w
+
+    /** Слово из списка имён (dict/<код>_names.txt), которое вы сами не пишете строчными. */
+    private fun isProperName(lang: KeyboardLanguage, lower: String): Boolean =
+        lower in (dictFor(lang)?.names ?: emptySet()) && !isPersonal(lang, lower)
+
+    /** Исправление меняет только регистр букв (english → English). */
+    private fun caseOnly(word: String, fix: String?): Boolean =
+        fix != null && fix != word && fix.equals(word, ignoreCase = true)
 
     /**
      * Слово есть в словаре, но после предыдущего не встречается, а соседнее по клавишам — обычное продолжение
@@ -2370,6 +2380,8 @@ object WordPredictorEngine {
         val clean = word.trim()
         if (clean.length < 2 || clean.last() == '-' || clean.last() == '\'') return own
         if (clean.drop(1).any { it.isUpperCase() } && !clean.all { it.isUpperCase() }) return own
+        // заглавная буква в имени собственном: системная проверка часто считает «english» верным
+        if (caseOnly(clean, own)) return own
         val lower = clean.lowercase()
         // слово другой письменности (английское на русской раскладке) системная проверка этого языка не поймёт
         if (!lang.keyPositions.containsKey(lower[0])) return own
