@@ -1156,6 +1156,23 @@ class ComposeKeyboardService : InputMethodService(),
     private fun autoCapAllowed() = flags.autoCap && settings.autoCapitalize && kb.language.hasCase &&
         kb.language.composer != Composer.BANGLA_PHONETIC && kb.language.composer != Composer.SINGLISH
 
+    /**
+     * Shift по месту в предложении после смены языка: с сингальского (без заглавных) на английский в начале
+     * поля или предложения Shift не включался, и первое слово оставалось строчным. Shift, нажатый вручную, не трогаем.
+     */
+    private fun refreshAutoShift() {
+        if (kb.shift == ShiftState.CAPS_LOCK || (kb.shift == ShiftState.SINGLE && !autoShift)) return
+        if (!autoCapAllowed()) {
+            if (kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
+            autoShift = false
+            return
+        }
+        val before = runCatching { currentInputConnection?.getTextBeforeCursor(48, 0) }.getOrNull() ?: return
+        val cap = capsAfter(before)
+        kb.shift = if (cap) ShiftState.SINGLE else ShiftState.OFF
+        autoShift = cap
+    }
+
     private fun requestAutoCap() {
         if (autoCapAllowed() && kb.shift == ShiftState.OFF) {
             kb.shift = ShiftState.SINGLE
@@ -2362,6 +2379,7 @@ class ComposeKeyboardService : InputMethodService(),
         }
         kb.language = lang
         if (!lang.hasCase && kb.shift == ShiftState.SINGLE) kb.shift = ShiftState.OFF
+        refreshAutoShift()
         WordPredictorEngine.prepare(this, lang)
         Cjk.prepare(this, lang)
         prepareCrossLanguages()
