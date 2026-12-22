@@ -64,6 +64,9 @@ class KeyboardLanguage(
     /** Язык правил и словаря: все английские варианты ведут себя как "en". */
     val baseId: String get() = if (dict == "en") "en" else id
 
+    /** Под каким языком хранятся выученные слова: у всех сингальских раскладок они общие. */
+    val learnId: String get() = if (dict == "si") "si" else id
+
     override fun equals(other: Any?): Boolean = other is KeyboardLanguage && other.id == id && other.fromPlugin == fromPlugin
     override fun hashCode(): Int = id.hashCode()
     override fun toString(): String = id

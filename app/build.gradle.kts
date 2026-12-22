@@ -53,8 +53,8 @@ android {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "11.12.1"
+        versionCode = 61
+        versionName = "11.14.0"
         vectorDrawables {
             useSupportLibrary = true
         }
