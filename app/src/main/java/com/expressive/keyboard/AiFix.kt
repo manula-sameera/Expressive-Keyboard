@@ -6,6 +6,10 @@ import com.google.mlkit.genai.proofreading.Proofreader
 import com.google.mlkit.genai.proofreading.ProofreaderOptions
 import com.google.mlkit.genai.proofreading.Proofreading
 import com.google.mlkit.genai.proofreading.ProofreadingRequest
+import com.google.mlkit.genai.rewriting.Rewriter
+import com.google.mlkit.genai.rewriting.RewriterOptions
+import com.google.mlkit.genai.rewriting.Rewriting
+import com.google.mlkit.genai.rewriting.RewritingRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -227,8 +231,23 @@ object AiFix {
         if (text.isBlank() && task != AiTask.CUSTOM) return@withContext Result.failure(IllegalArgumentException(tr("Нет текста")))
         if (text.length > MAX_CHARS) return@withContext Result.failure(IllegalArgumentException(tr("Слишком длинный текст")))
         val order = llmOrder(keys)
+        // переписать на телефоне (Gemini Nano): в «Авто» и «На телефоне» — первым, иначе — запасным вариантом без сети
+        val local = NANO_REWRITE[task] != null && keys.provider != AiProvider.LANGUAGETOOL
+        val localFirst = local && (keys.provider == AiProvider.AUTO || keys.provider == AiProvider.NANO)
+        var lastLocal: Throwable? = null
+        suspend fun tryLocal(): String? = try {
+            nanoRewrite(context, text, lang, task)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            lastLocal = e
+            null
+        }
+        if (localFirst) tryLocal()?.let { return@withContext Result.success(it to AiTarget(AiProvider.NANO)) }
         if (order.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException(tr("Нужен ключ ИИ: Настройки → Набор текста → ключ Gemini (бесплатно)")))
+            if (local && !localFirst) tryLocal()?.let { return@withContext Result.success(it to AiTarget(AiProvider.NANO)) }
+            val needKey = tr("Нужен ключ ИИ: Настройки → Набор текста → ключ Gemini (бесплатно)")
+            return@withContext Result.failure(IllegalStateException(lastLocal?.message?.let { "$it. $needKey" } ?: needKey))
         }
         val (system, user) = when (task) {
             AiTask.CUSTOM -> CUSTOM to (if (text.isBlank()) "Instruction: $instruction" else "Instruction: $instruction\n\nText:\n$text")
@@ -246,6 +265,7 @@ object AiFix {
                 last = if (e is Skip || e is IllegalStateException) e else IllegalStateException(e.message ?: e.javaClass.simpleName)
             }
         }
+        if (local && !localFirst) tryLocal()?.let { return@withContext Result.success(it to AiTarget(AiProvider.NANO)) }
         Result.failure(last ?: IllegalStateException(tr("Не удалось обработать текст")))
     }
 
@@ -411,6 +431,71 @@ object AiFix {
             throw Skip(tr("Исправление на телефоне не сработало"))
         }
         return result.results.firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() } ?: text
+    }
+
+    // ------------------------------------------------------------------ Переписать на телефоне (Gemini Nano)
+    // ML Kit GenAI Rewriting: модель живёт в AICore (система её скачивает и обновляет), в APK — только
+    // небольшая библиотека. Работает на телефонах с Gemini Nano и для тех же языков, что и исправление.
+
+    /** Кнопки панели «ИИ», которые умеет Gemini Nano. Остальные (эмоциональнее, дописать, своё) — только по ключу. */
+    private val NANO_REWRITE = mapOf(
+        AiTask.PROFESSIONAL to RewriterOptions.OutputType.PROFESSIONAL,
+        AiTask.CASUAL to RewriterOptions.OutputType.FRIENDLY,
+        AiTask.CONCISE to RewriterOptions.OutputType.SHORTEN,
+        AiTask.EMOJIFY to RewriterOptions.OutputType.EMOJIFY,
+        AiTask.ELABORATE to RewriterOptions.OutputType.ELABORATE,
+    )
+
+    private val NANO_REWRITE_LANGS = mapOf(
+        "en" to RewriterOptions.Language.ENGLISH, "ja" to RewriterOptions.Language.JAPANESE,
+        "de" to RewriterOptions.Language.GERMAN, "fr" to RewriterOptions.Language.FRENCH,
+        "it" to RewriterOptions.Language.ITALIAN, "es" to RewriterOptions.Language.SPANISH,
+        "ko" to RewriterOptions.Language.KOREAN
+    )
+
+    @Volatile private var rewriter: Rewriter? = null
+    @Volatile private var rewriterKey = -1
+    /** Сочетания язык+стиль, недоступные на этом телефоне: не ждём проверку при каждом нажатии. */
+    private val rewriteUnavailable = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    private fun rewriterFor(context: Context, l: Int, type: Int): Rewriter = synchronized(this) {
+        val key = l * 100 + type
+        rewriter?.takeIf { rewriterKey == key } ?: run {
+            runCatching { rewriter?.close() }
+            Rewriting.getClient(
+                RewriterOptions.builder(context.applicationContext).setLanguage(l).setOutputType(type).build()
+            ).also {
+                rewriter = it
+                rewriterKey = key
+            }
+        }
+    }
+
+    private fun nanoRewrite(context: Context, text: String, lang: String, task: AiTask): String {
+        val type = NANO_REWRITE[task] ?: throw Skip(tr("На телефоне это действие недоступно"))
+        val l = NANO_REWRITE_LANGS[lang] ?: throw Skip(tr("Переписывание на телефоне не поддерживает этот язык"))
+        val key = l * 100 + type
+        if (key in rewriteUnavailable) throw Skip(tr("Переписывание на телефоне недоступно"))
+        val rw = try {
+            rewriterFor(context, l, type)
+        } catch (e: Throwable) {
+            rewriteUnavailable += key
+            throw Skip(tr("Переписывание на телефоне недоступно"))
+        }
+        val status = runCatching { rw.checkFeatureStatus().get(5, TimeUnit.SECONDS) }.getOrNull()
+        if (status == null || status == FeatureStatus.UNAVAILABLE) {
+            rewriteUnavailable += key
+            throw Skip(tr("Переписывание на телефоне недоступно"))
+        }
+        // модель ещё не скачана — первый запрос скачает её сам; ждём дольше
+        val wait = if (status == FeatureStatus.AVAILABLE) 30L else 180L
+        val result = try {
+            rw.runInference(RewritingRequest.builder(text).build()).get(wait, TimeUnit.SECONDS)
+        } catch (e: Throwable) {
+            throw Skip(tr("Переписывание на телефоне не сработало"))
+        }
+        return result.results.firstOrNull()?.text?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw Skip(tr("Переписывание на телефоне не сработало"))
     }
 
     // ------------------------------------------------------------------ Claude (Messages API по HTTP)

@@ -53,8 +53,8 @@ android {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 59
-        versionName = "11.12.1"
+        versionCode = 60
+        versionName = "11.13.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -457,6 +457,7 @@ dependencies {
 
     // исправление текста Gemini Nano прямо на телефоне (через AICore, без ключа и интернета)
     implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")
+    implementation("com.google.mlkit:genai-rewriting:1.0.0-beta1")
 
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-gif:2.6.0")
