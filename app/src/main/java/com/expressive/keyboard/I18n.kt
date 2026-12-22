@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import java.util.Locale
 
 // ============================================================================
-// ЯЗЫК ИНТЕРФЕЙСА: русский или английский
+// ЯЗЫК ИНТЕРФЕЙСА: русский, английский, испанский или сингальский
 // Строки в коде пишутся по-русски; tr() возвращает английский перевод, если он выбран.
 // Общие компоненты настроек (разделы, переключатели, ползунки, выбор) переводят свои подписи сами.
 // ============================================================================
@@ -18,27 +18,34 @@ object I18n {
     private fun systemLang(): String = when (Locale.getDefault().language) {
         "ru", "uk", "be", "kk", "ky", "tg", "tt", "ba", "uz" -> "ru"
         "es" -> "es"
+        "si" -> "si"
         else -> "en"
     }
 
-    /** setting: SYSTEM, ru или en. */
+    /** setting: SYSTEM, ru, en или si. */
     fun apply(setting: String) {
         val next = when (setting) {
-            "ru", "en" -> setting
+            "ru", "en", "si" -> setting
             else -> systemLang()
         }
         if (next != lang) lang = next
     }
 
-    /** Не русский: английский и испанский (для испанского недостающие строки берутся из английского). */
+    /** Не русский: английский, испанский и сингальский (их недостающие строки берутся из английского). */
     val isEnglish: Boolean get() = lang != "ru"
+
+    /** На каком языке система называет языки и страны в нерусском интерфейсе. */
+    val nameLocale: Locale get() = if (lang == "si") Locale.forLanguageTag("si") else Locale.ENGLISH
 }
 
 fun tr(ru: String): String = when (I18n.lang) {
     "ru" -> ru
     "es" -> ES_EXTRA[ru] ?: ES_STRINGS[ru] ?: EN_EXTRA[ru] ?: EN_STRINGS[ru] ?: ru
-    else -> EN_EXTRA[ru] ?: EN_STRINGS[ru] ?: ru
+    "si" -> SI_STRINGS[ru] ?: englishOf(ru)
+    else -> englishOf(ru)
 }
+
+internal fun englishOf(ru: String): String = EN_EXTRA[ru] ?: EN_STRINGS[ru] ?: ru
 
 /** Подстановки {0}, {1}…: tr("Словарь «{0}»: {1} слов", name, n). */
 fun tr(ru: String, vararg args: Any?): String {

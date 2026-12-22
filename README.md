@@ -21,7 +21,7 @@ Requires Android 8.0 or newer.
 The upstream keyboard is aimed at Russian and English speakers. It had a basic Sinhala (Wijesekara) layout,
 but no Sinhala dictionary, no way to type Sinhala from a Latin keyboard, and its APK had grown to about 100 MB
 because of a bundled AI model. This fork fixes those for Sinhala users and keeps merging upstream updates
-(current fork version: 11.14.0).
+(current fork version: 11.15.0).
 
 | | Upstream | This fork |
 |---|---|---|
@@ -51,6 +51,11 @@ simpler phone layout, and many just type Singlish on QWERTY.
   <img src="docs/media/screenshots/keyboard-singlish.png" width="250" alt="Singlish">
 </p>
 <p><img src="docs/media/screenshots/settings-sinhala-layouts.png" width="250" alt="Choosing Sinhala layouts"></p>
+
+### Sinhala app menus
+
+The app's menus and settings are available in Sinhala: **Settings → App language → සිංහල**, or automatically when the
+phone is in Sinhala. Theme Studio, the advanced theme editor, stays in English.
 
 ### Singlish to Sinhala suggestions
 
