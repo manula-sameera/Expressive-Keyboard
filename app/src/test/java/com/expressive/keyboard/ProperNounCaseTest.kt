@@ -41,7 +41,7 @@ class ProperNounCaseTest {
     @Test
     fun systemSpellcheckDoesNotUndoIt() {
         val ok = SystemSpell.Result(inDictionary = true, typo = false, recommended = false, suggestions = emptyList())
-        assertEquals("English", WordPredictorEngine.mergeSystem("english", "English", ok, en, "NORMAL"))
+        assertEquals("English", WordPredictorEngine.mergeSystem("english", WordPredictorEngine.Correction("English", true), ok, en, "NORMAL"))
     }
 
     @Test

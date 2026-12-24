@@ -33,6 +33,8 @@ object Packs {
     class Pack(val id: String, val file: String, val sha256: String, val size: Long, val unpacked: Long)
 
     const val RU_DICT = "dict-ru"
+    /** Нейросеть свайпа для раскладок без латиницы (русская и другие). */
+    const val SWIPE_NET = "swipe-net"
     fun emojiPack(style: String) = "emoji-$style"
     /** Нейросеть ruBERT-tiny2 (модель и словарь токенов) — русский и английский. */
     const val AI_MODEL = "ai-model"
@@ -150,6 +152,7 @@ object Packs {
         marker(app, id).delete()
         when {
             id == RU_DICT -> listOf("ru_bi.txt.xz", "ru_tri.txt.xz", "ru_more.txt.xz").forEach { File(root(app), "dict/$it").delete() }
+            id == SWIPE_NET -> File(root(app), "ml/swipe-model.bin").delete()
             id.startsWith("emoji-") -> File(root(app), "emoji/" + id.removePrefix("emoji-")).deleteRecursively()
             id == AI_MODEL -> listOf("rubert_tiny2_mlm_int8.onnx", "rubert_tiny2_vocab.txt").forEach { File(root(app), "ml/$it").delete() }
             id == AI_MODEL_SI -> listOf("sinhala_bert_small_int8.onnx", "sinhala_bert_small_vocab.txt").forEach { File(root(app), "ml/$it").delete() }
@@ -165,6 +168,7 @@ object Packs {
                 Dictionaries.forgetBundled()
                 withContext(Dispatchers.Main) { WordPredictorEngine.invalidate("ru") }
             }
+            id == SWIPE_NET -> NeuralSwipeDecoder.ensureLoaded(app)
             id == AI_MODEL || id == AI_MODEL_SI || id.startsWith("ai-engine-") -> NeuralLM.ensureLoaded(app)
         }
         withContext(Dispatchers.Main) { version++ }

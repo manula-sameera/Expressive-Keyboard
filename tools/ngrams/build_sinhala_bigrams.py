@@ -78,7 +78,8 @@ def main():
         if c >= a.min:
             rows[p].append((w, c))
     out = []
-    for p in sorted(rows, key=lambda x: -left[x]):
+    # BigramModel ищет слово двоичным поиском по байтам UTF-8
+    for p in sorted(rows, key=lambda x: x.encode()):
         best = sorted(rows[p], key=lambda x: -x[1])[: a.top]
         cells = [f"{w}/{min(127, round(-2 * math.log(c / left[p])))}" for w, c in best]
         out.append(p + " " + " ".join(cells))

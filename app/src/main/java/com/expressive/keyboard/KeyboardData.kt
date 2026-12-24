@@ -698,6 +698,56 @@ object EmojiRecents {
 @Immutable
 data class TenorGifResult(val id: String, val title: String, val previewUrl: String, val fullGifUrl: String, val category: String)
 
+/**
+ * Недавно отправленные GIF (до 20 штук, хранятся в KeyboardPrefs).
+ * В режиме инкогнито не записываются.
+ */
+object GifRecents {
+    private const val PREF_KEY = "recent_gifs_v1"
+    private const val MAX_ITEMS = 20
+
+    var version by mutableIntStateOf(0)
+        private set
+
+    fun list(context: Context): List<TenorGifResult> {
+        val raw = KeyboardPrefs.prefs(context).getString(PREF_KEY, null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList<TenorGifResult>(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val full = o.optString("full")
+                    val prev = o.optString("prev").ifBlank { full }
+                    if (id.isNotBlank() && full.isNotBlank()) {
+                        add(TenorGifResult(id, o.optString("title"), prev, full, o.optString("cat")))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun record(context: Context, gif: TenorGifResult) {
+        if (gif.id.isBlank() || gif.fullGifUrl.isBlank()) return
+        val next = buildList(MAX_ITEMS) {
+            add(gif)
+            list(context).forEach { if (it.id != gif.id && size < MAX_ITEMS) add(it) }
+        }
+        val arr = JSONArray()
+        next.forEach { g ->
+            arr.put(JSONObject().apply {
+                put("id", g.id)
+                put("title", g.title)
+                put("prev", g.previewUrl)
+                put("full", g.fullGifUrl)
+                put("cat", g.category)
+            })
+        }
+        KeyboardPrefs.edit(context) { putString(PREF_KEY, arr.toString()) }
+        version++
+    }
+}
+
 object GifImageLoader {
     @Volatile private var loader: ImageLoader? = null
 
@@ -871,17 +921,20 @@ object GifCatalog {
 
 object Translator {
     /**
-     * Перевод через несколько бесплатных адресов по очереди: основной адрес Google у части операторов
-     * и в части стран недоступен или отвечает ошибкой на частые запросы — тогда пробуем следующий.
+     * Перевод без ИИ-токенов ($0): сначала через наш быстрый edge-шлюз Expressive Cloud
+     * (каскад Google 243 языка → Microsoft Edge Neural MT → clients5 → MyMemory + кэш,
+     * стабильно работает в РФ и без VPN), затем прямой фолбэк с телефона.
      */
     suspend fun translate(text: String, from: String, target: String, hints: List<String> = emptyList()): Result<String> = withContext(Dispatchers.IO) {
         val clean = text.trim()
         if (clean.isEmpty()) return@withContext Result.success("")
         // "en-GB" и другие разновидности английского: сервис переводит на английский, а написание правим сами
         val to = serviceCode(target)
-        val src = if (from == "auto") guessSource(clean, to, hints) else from
+        val src = if (from == "auto") guessSource(clean, to, hints) else serviceCode(from)
         var last: Throwable? = null
-        for ((attempt, limit) in listOf(::viaGtx to 4500, ::viaDictExt to 1500, ::viaMyMemory to 450)) {
+        val direct = listOf(::viaGtx to 4500, ::viaDictExt to 1500, ::viaMyMemory to 450)
+        val services = if (ExpressiveCloud.ENABLED) listOf(::viaExpressiveEdge to 4500) + direct else direct
+        for ((attempt, limit) in services) {
             // длинное сообщение режем по абзацам и предложениям: у запасных адресов лимит в сотни символов
             val r = runCatching {
                 splitText(clean, limit).joinToString("") { piece ->
@@ -918,11 +971,15 @@ object Translator {
     }
 
     /** Код языка перевода из панели → код для сервиса перевода. */
-    fun serviceCode(target: String): String = when {
-        target.startsWith("en-") -> "en"
-        target == "zh" -> "zh-CN"
-        target == "zh-tw" -> "zh-TW"
-        else -> target
+    fun serviceCode(target: String): String {
+        val c = target.trim().lowercase()
+        return when {
+            c.startsWith("en-") -> "en"
+            c == "bn-bd" || c == "bn-phonetic" -> "bn"
+            c == "zh" || c == "zh-cn" -> "zh-CN"
+            c == "zh-tw" -> "zh-TW"
+            else -> target
+        }
     }
 
     private val CYRILLIC_LANGS = setOf("ru", "uk", "be", "bg", "sr", "mk", "kk", "ky", "tg", "tt", "ba", "mn")
@@ -956,6 +1013,27 @@ object Translator {
         inputStream.readLimited()
     } finally {
         disconnect()
+    }
+
+    /** Бесплатный edge-шлюз (Google 243 языка + Microsoft Edge Neural MT + кэш, работает без VPN и не тратит ИИ-токены). */
+    private fun viaExpressiveEdge(text: String, from: String, to: String): String {
+        val base = ExpressiveCloud.DEFAULT_WORKER_URL.trimEnd('/')
+        val url = "$base/v1/translate"
+        val conn = open(url)
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        ExpressiveCloud.applyCloudAuthHeaders(conn, "POST", url, "")
+        val payload = JSONObject()
+            .put("text", text)
+            .put("from", from)
+            .put("to", to)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        conn.outputStream.use { it.write(payload) }
+        val o = JSONObject(conn.body())
+        if (!o.optBoolean("ok", false)) return ""
+        return o.optString("text", "")
     }
 
     /** Основной адрес; текст — в теле запроса, чтобы длинные фразы не упирались в длину адреса. */

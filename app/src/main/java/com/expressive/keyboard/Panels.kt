@@ -162,11 +162,14 @@ internal fun RepeatingBackspace(
     palette: KeyPalette,
     onDown: () -> Unit = {},
     onTick: () -> Unit = {},
+    /** Есть ли что стирать: в пустом поле повтор не вибрирует и не шлёт пустые удаления. */
+    canDelete: () -> Boolean = { true },
     onDelete: () -> Unit
 ) {
     val cb by rememberUpdatedState(onDelete)
     val cDown by rememberUpdatedState(onDown)
     val cTick by rememberUpdatedState(onTick)
+    val cCanDelete by rememberUpdatedState(canDelete)
     Box(
         modifier = Modifier
             .size(width = 64.dp, height = 44.dp)
@@ -181,8 +184,10 @@ internal fun RepeatingBackspace(
                     while (true) {
                         val ended = withTimeoutOrNull(interval) { awaitPressEnd(down.id) }
                         if (ended != null) break
-                        cTick()
-                        cb()
+                        if (cCanDelete()) {
+                            cTick()
+                            cb()
+                        }
                         interval = 55L
                     }
                 }
@@ -259,27 +264,13 @@ internal fun TranslatorBar(state: KeyboardState, actions: KeyboardActions, setti
         }
         state.translatorResult = ""
         state.translatorLoading = true
-        // региональный английский переводит ИИ по ключу пользователя: запросов меньше — ждём, пока допечатают
-        val region = EnglishVariants.regionName(target)
-        val keys = AiKeys.of(settings)
-        val viaAi = region != null && AiFix.hasLlm(keys)
-        delay(if (viaAi) 900L else 350L)
+        delay(280L)
         if (state.translatorInput != input) return@LaunchedEffect
-        // нет сети в первый раз — ещё одна попытка, прежде чем сдаться
-        // языки раскладок — подсказка, на каком языке набран текст (текущая — первой)
+        // Перевод без траты ИИ-квоты: наш edge-шлюз (Google 243 языка + Microsoft Edge MT) → прямой фолбэк + локальные варианты EN
         val hints = (listOf(state.language.id) + Languages.enabled(settings).map { it.id }).map { it.substringBefore('-') }.distinct()
-        var r: Result<String> = Result.failure(IllegalStateException())
-        if (viaAi) {
-            val ai = AiFix.run(
-                context, input, keys, "en", AiTask.CUSTOM,
-                "Translate the text into $region: use that region's spelling, vocabulary and idioms. " +
-                    "Keep the meaning, tone and formatting. Output only the translation, nothing else."
-            )
-            r = ai.map { it.first.trim() }.let { if (it.getOrNull().isNullOrBlank()) Result.failure(IllegalStateException()) else it }
-        }
-        if (r.isFailure) r = Translator.translate(input, "auto", target, hints)
+        var r = Translator.translate(input, "auto", target, hints)
         if (r.isFailure) {
-            delay(800L)
+            delay(650L)
             if (state.translatorInput != input) return@LaunchedEffect
             r = Translator.translate(input, "auto", target, hints)
         }
@@ -435,7 +426,8 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
     var variantsOf by remember { mutableStateOf<EmojiItem?>(null) }
     val style = settings.emojiStyle
     val glyphSize = settings.emojiSizeDp.dp
-    val cellHeight = (settings.emojiSizeDp + 14f).dp
+    val emojiGap = settings.emojiSpacingDp.dp
+    val cellHeight = (settings.emojiSizeDp + 4f + settings.emojiSpacingDp * 2f).dp
     val emojiFont = remember(settings.emojiFontVersion) { FontRepository.emoji(context, settings.emojiFontVersion) }
     val imageStyle = EmojiStyles.isImageStyle(style)
     val packs = Packs.version
@@ -515,9 +507,11 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
             ) { change, d -> change.consume(); dx += d }
         }) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive((settings.emojiSizeDp + 12f).dp),
+                columns = GridCells.Adaptive((settings.emojiSizeDp + 4f + settings.emojiSpacingDp * 2f).dp),
                 state = grid,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(emojiGap),
+                verticalArrangement = Arrangement.spacedBy(emojiGap),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 6.dp)
             ) {
                 sections.forEach { section ->
@@ -588,7 +582,8 @@ internal fun EmojiPanel(recents: List<String>, actions: KeyboardActions, setting
             RepeatingBackspace(
                 palette,
                 onDown = { actions.keyDown(KeyModel("", KeyType.BACKSPACE)) },
-                onTick = { actions.keyTick() }
+                onTick = { actions.keyTick() },
+                canDelete = { actions.canDeleteBackward() }
             ) { actions.deleteBackward() }
         }
     }
@@ -689,21 +684,25 @@ internal fun GifSearchBar(state: KeyboardState, actions: KeyboardActions, palett
 internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: KeyboardSettings, palette: KeyPalette, font: FontFamily) {
     val context = LocalContext.current
     val loader = remember { GifImageLoader.get(context) }
-    // запрос из строки поиска важнее категории; пустой запрос — выбранная категория
+    // запрос из строки поиска важнее категории; cat == -1 — «Недавние»
     val search = state.gifQuery.trim()
-    var cat by remember { mutableIntStateOf(0) }
+    val recentsVersion = GifRecents.version
+    val recentGifs = remember(recentsVersion) { GifRecents.list(context) }
+    var cat by remember { mutableIntStateOf(if (recentGifs.isNotEmpty()) -1 else 0) }
+    val showRecents = cat == -1 && search.isEmpty()
     val online = GifCatalog.online(settings.klipyKey, settings.giphyKey)
     val gifs = remember { mutableStateListOf<TenorGifResult>() }
     var next by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val (title, catQuery) = GifCatalog.categories[cat]
+    val safeCat = cat.coerceIn(0, GifCatalog.categories.lastIndex)
+    val (title, catQuery) = GifCatalog.categories[safeCat]
     val query = search.ifEmpty { catQuery }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
 
     suspend fun load(reset: Boolean) {
-        if (loading) return
+        if (loading || showRecents) return
         loading = true
         val page = GifCatalog.fetch(title, query, if (reset) null else next, settings.klipyKey, settings.giphyKey)
         if (reset) gifs.clear()
@@ -712,16 +711,24 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
         error = page.error
         loading = false
     }
-    LaunchedEffect(query, settings.klipyKey, settings.giphyKey) {
+    LaunchedEffect(showRecents, query, settings.klipyKey, settings.giphyKey) {
+        if (showRecents) {
+            loading = false
+            error = null
+            next = null
+            grid.scrollToItem(0)
+            return@LaunchedEffect
+        }
         next = null
         loading = false
         load(true)
         grid.scrollToItem(0)
     }
+    val displayedGifs = if (showRecents) recentGifs else gifs
     // докручено почти до конца — следующая страница
-    val nearEnd by remember { derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= gifs.size - 8 } == true } }
-    LaunchedEffect(nearEnd, next) {
-        if (nearEnd && next != null && !loading) load(false)
+    val nearEnd by remember { derivedStateOf { !showRecents && grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= gifs.size - 8 } == true } }
+    LaunchedEffect(nearEnd, next, showRecents) {
+        if (!showRecents && nearEnd && next != null && !loading) load(false)
     }
 
     Column(
@@ -747,6 +754,19 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
                     }
                 }
             }
+            if (recentGifs.isNotEmpty()) {
+                val sel = showRecents
+                Box(
+                    Modifier.clip(CircleShape).background(if (sel) palette.accent else palette.func)
+                        .clickable {
+                            cat = -1
+                            if (state.gifQuery.isNotEmpty()) state.gifQuery = ""
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text("🕒 " + tr("Недавние"), color = if (sel) palette.onAccent else palette.onFunc, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
             GifCatalog.categories.forEachIndexed { i, (label, _) ->
                 val sel = i == cat && search.isEmpty()
                 Box(
@@ -762,7 +782,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
                 }
             }
         }
-        if (!online) {
+        if (!online && !showRecents) {
             Text(
                 tr("Сейчас — встроенная подборка. Чтобы искать любые GIF, добавьте бесплатный ключ KLIPY в настройках → «Буфер обмена и GIF»."),
                 color = palette.muted, fontFamily = font, fontSize = 12.sp, lineHeight = 15.sp,
@@ -777,7 +797,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                gridItems(gifs, key = { it.id }) { gif ->
+                gridItems(displayedGifs, key = { it.id }) { gif ->
                     Box(
                         Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(14.dp)).background(palette.func)
                             .clickable { actions.commitGif(gif) }
@@ -797,7 +817,7 @@ internal fun GifPanel(state: KeyboardState, actions: KeyboardActions, settings: 
                     }
                 }
             }
-            if (!loading && gifs.isEmpty()) {
+            if (!loading && displayedGifs.isEmpty()) {
                 Column(Modifier.align(Alignment.Center).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         if (error != null) tr("Не удалось загрузить GIF: {0}", error.orEmpty()) else tr("Ничего не найдено"),
@@ -829,7 +849,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
     }
     // скрытая запись (IS_SENSITIVE): пароль или код — точками, только в памяти
     val secret = state.secretClip?.takeIf { settings.clipboardHistory && !activeOnlyPinned }
-    val needPhotoPerm = !isolated && settings.clipScreenshots && !settings.clipScreenshotsBannerDismissed && !settings.incognito && !ClipStore.hasPhotoAccess(context)
+    val needPhotoPerm = !BuildConfig.IS_PLAY_BUILD && !isolated && settings.clipScreenshots && !settings.clipScreenshotsBannerDismissed && !settings.incognito && !ClipStore.hasPhotoAccess(context)
     Column(
         modifier = Modifier.fillMaxSize().panelSurface(palette).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -902,11 +922,20 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
                 Text(tr("Скопируйте текст или картинку — они появятся здесь"), color = palette.muted, fontFamily = font)
             }
         } else {
+            val scale = settings.clipboardScale.coerceIn(0.70f, 1.25f)
+            val cols = if (scale <= 0.82f) 3 else 2
+            val gap = (8f * scale).coerceIn(5f, 10f).dp
+            val tileCorner = (16f * scale).coerceIn(11f, 20f).dp
+            val tilePad = (12f * scale).coerceIn(7f, 15f).dp
+            val btnSize = (28f * scale).coerceIn(22f, 32f).dp
+            val btnIcon = (16f * scale).coerceIn(13f, 18f).dp
+            val textSp = (14f * scale).coerceIn(10.5f, 17f).sp
+            val imgH = (112f * scale).coerceIn(74f, 140f).dp
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Fixed(cols),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(gap),
+                horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
                 if (secret != null) {
                     item(key = "secret_clip", span = { GridItemSpan(maxLineSpan) }) {
@@ -917,36 +946,36 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
                     val isPinned = t in pinned
                     val image = ClipImages.isImage(t)
                     Box(
-                        Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(16.dp))
+                        Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(tileCorner))
                             .background(if (isPinned) palette.accentSoft else palette.onLetter.copy(alpha = 0.07f).compositeOver(palette.letter))
-                            .then(if (isPinned) Modifier.border(1.5.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp)) else Modifier)
+                            .then(if (isPinned) Modifier.border(1.5.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(tileCorner)) else Modifier)
                             .combinedClickable(onLongClick = { actions.togglePinClip(t) }) { actions.commitClip(t) }
                     ) {
                         if (image) {
                             // картинка — во всю плитку, как в Gboard
-                            ClipThumb(t, Modifier.fillMaxWidth().height(112.dp), palette.func)
+                            ClipThumb(t, Modifier.fillMaxWidth().height(imgH), palette.func)
                         } else {
                             Text(
-                                t, color = if (isPinned) palette.onAccentSoft else palette.onLetter, fontFamily = font, fontSize = 14.sp,
-                                maxLines = 4, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 34.dp)
+                                t, color = if (isPinned) palette.onAccentSoft else palette.onLetter, fontFamily = font, fontSize = textSp,
+                                maxLines = if (scale <= 0.82f) 3 else 4, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = tilePad, top = tilePad, bottom = tilePad, end = btnSize + 4.dp)
                             )
                         }
                         // на картинке значки — на тёмной подложке, чтобы читались на любом фоне
                         val badgeBg = if (image) Color.Black.copy(alpha = 0.45f) else Color.Transparent
                         val badgeFg = if (image) Color.White else palette.muted
-                        Column(Modifier.align(Alignment.TopEnd).padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.align(Alignment.TopEnd).padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Box(
-                                Modifier.size(28.dp).clip(CircleShape).background(badgeBg).clickable { actions.removeClip(t) },
+                                Modifier.size(btnSize).clip(CircleShape).background(badgeBg).clickable { actions.removeClip(t) },
                                 contentAlignment = Alignment.Center
-                            ) { Icon(Icons.Rounded.Close, tr("Удалить"), tint = badgeFg, modifier = Modifier.size(16.dp)) }
+                            ) { Icon(Icons.Rounded.Close, tr("Удалить"), tint = badgeFg, modifier = Modifier.size(btnIcon)) }
                             Box(
-                                Modifier.size(28.dp).clip(CircleShape).background(badgeBg).clickable { actions.togglePinClip(t) },
+                                Modifier.size(btnSize).clip(CircleShape).background(badgeBg).clickable { actions.togglePinClip(t) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     if (isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, tr("Закрепить"),
-                                    tint = if (isPinned) palette.accent else badgeFg, modifier = Modifier.size(16.dp)
+                                    tint = if (isPinned) palette.accent else badgeFg, modifier = Modifier.size(btnIcon)
                                 )
                             }
                         }
@@ -993,12 +1022,14 @@ internal fun VoicePanel(
     spec: WavySpec
 ) {
     val listening = voice.listening
-    // вращение крутится только во время записи — в покое панель не перерисовывается каждый кадр
+    val processing = voice.processing
+    val whisper = voice.whisperMode
+    // вращение крутится только во время записи или распознавания — в покое панель не перерисовывается каждый кадр
     val rotation = remember { Animatable(0f) }
-    LaunchedEffect(listening) {
-        if (listening) {
+    LaunchedEffect(listening, processing) {
+        if (listening || processing) {
             while (true) {
-                rotation.animateTo(rotation.value + 360f, tween(9000, easing = LinearEasing))
+                rotation.animateTo(rotation.value + 360f, tween(if (processing) 2600 else 9000, easing = LinearEasing))
             }
         } else {
             rotation.snapTo(rotation.value % 360f)
@@ -1006,39 +1037,109 @@ internal fun VoicePanel(
         }
     }
     Column(
-        modifier = Modifier.fillMaxSize().panelSurface(palette).padding(14.dp),
+        modifier = Modifier.fillMaxSize().panelSurface(palette).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly
     ) {
-        Text((if (state.rambler) "Rambler" else tr("Голосовой ввод")) + " · ${state.language.label}", color = palette.onLetter, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                (if (whisper) "Whisper" else tr("Голосовой ввод")) + " · ${state.language.label}",
+                color = palette.onLetter,
+                fontFamily = font,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp
+            )
+            if (whisper && listening) {
+                val mins = voice.elapsedSec / 60
+                val secs = voice.elapsedSec % 60
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.accent.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                        )
+                        Text(
+                            String.format(java.util.Locale.US, "%d:%02d", mins, secs),
+                            color = palette.accent,
+                            fontFamily = font,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
         Box(
             modifier = Modifier
-                .size(112.dp)
+                .size(108.dp)
                 .graphicsLayer {
-                    val s = if (voice.listening) 1f + (voice.rms.coerceIn(0f, 10f) / 10f) * 0.18f else 1f
+                    val s = if (listening) 1f + (voice.rms.coerceIn(0f, 10f) / 10f) * 0.22f else 1f
                     scaleX = s
                     scaleY = s
                 }
                 .then(
-                    LocalSkin.current?.buttons?.let { b -> Modifier.skinButtonSurface(b, palette, listening, spec = spec) }
-                        ?: Modifier.wavyBackground(spec, if (listening) palette.accent else palette.func) { rotation.value % 360f }
+                    LocalSkin.current?.buttons?.let { b -> Modifier.skinButtonSurface(b, palette, listening || processing, spec = spec) }
+                        ?: Modifier.wavyBackground(spec, if (listening || processing) palette.accent else palette.func) { rotation.value % 360f }
                 )
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { actions.toggleVoice() },
+                .clickable(
+                    enabled = !processing,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { actions.toggleVoice() },
             contentAlignment = Alignment.Center
         ) {
             val idleTint = LocalSkin.current?.buttons?.text ?: palette.onFunc
-            Icon(Icons.Outlined.Mic, null, tint = if (listening) palette.onAccent else idleTint, modifier = Modifier.size(44.dp))
+            when {
+                processing -> CircularProgressIndicator(
+                    modifier = Modifier.size(36.dp),
+                    color = palette.onAccent,
+                    strokeWidth = 3.5.dp
+                )
+                whisper && listening -> Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = tr("Готово"),
+                    tint = palette.onAccent,
+                    modifier = Modifier.size(44.dp)
+                )
+                else -> Icon(
+                    Icons.Outlined.Mic,
+                    contentDescription = null,
+                    tint = if (listening) palette.onAccent else idleTint,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
         }
         Text(
             voice.partial.ifEmpty { voice.status },
-            color = if (voice.partial.isNotEmpty()) palette.accent else palette.muted,
-            fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+            color = if (voice.partial.isNotEmpty() || processing) palette.accent else palette.muted,
+            fontFamily = font,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
         if (!voice.permissionGranted) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(tr("Разрешить микрофон"), palette.accent, palette.onAccent, font) { actions.requestMicPermission() }
                 PillButton(tr("Другой голосовой ввод"), palette.func, palette.onFunc, font) { actions.openVoiceFallback() }
+            }
+        } else if (whisper && listening) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(tr("Отмена"), palette.func, palette.onFunc, font) { actions.cancelVoice() }
+                PillButton(tr("Готово"), palette.accent, palette.onAccent, font) { actions.toggleVoice() }
             }
         } else if (voice.needsFallback) {
             PillButton(tr("Другой голосовой ввод"), palette.accent, palette.onAccent, font) { actions.openVoiceFallback() }
@@ -1191,7 +1292,8 @@ internal fun PluginsPanel(state: KeyboardState, actions: KeyboardActions, palett
             RepeatingBackspace(
                 palette,
                 onDown = { actions.keyDown(KeyModel("", KeyType.BACKSPACE)) },
-                onTick = { actions.keyTick() }
+                onTick = { actions.keyTick() },
+                canDelete = { actions.canDeleteBackward() }
             ) { actions.deleteBackward() }
         }
     }
@@ -1461,59 +1563,151 @@ internal fun ScriptInputBar(actions: KeyboardActions, palette: KeyPalette, font:
  * Панель ИИ над клавиатурой (как инструменты письма Gboard в PixelBoard): исправить, тон, короче, эмодзи, дописать
  * и своё указание. Работает с выделением или со всем текстом поля; последнюю правку можно отменить.
  */
+private enum class AiBarStage { TOOLS, REPLIES, PROMPT }
+
 @Composable
 internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
-    if (state.panel == ActivePanel.AI_PROMPT) {
-        val prompt = state.aiPrompt
-        Row(
-            Modifier.fillMaxWidth().panelSurface(palette).padding(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(palette.func).clickable { actions.togglePanel(ActivePanel.AI_WRITE) },
-                contentAlignment = Alignment.Center
-            ) { Text("←", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-            Text(
-                if (prompt.isEmpty()) tr("Что сделать? Например: «ответь вежливо», «переведи на английский»") else prompt,
-                color = if (prompt.isEmpty()) palette.muted else palette.onLetter,
-                fontFamily = font, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            val ready = prompt.isNotBlank()
-            val bg by animateColorAsState(if (ready) palette.accent else palette.func, label = "aiSend")
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(bg).clickable(enabled = ready) { actions.aiTool("send") },
-                contentAlignment = Alignment.Center
-            ) { Text("↑", color = if (ready) palette.onAccent else palette.muted, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
-        }
-        return
+    val stage = when {
+        state.panel == ActivePanel.AI_PROMPT -> AiBarStage.PROMPT
+        state.aiReplyChoices.isNotEmpty() -> AiBarStage.REPLIES
+        else -> AiBarStage.TOOLS
     }
-    Row(
-        Modifier.fillMaxWidth().panelSurface(palette).horizontalScroll(rememberScrollState()).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AnimatedVisibility(state.aiCanUndo, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-            AiChip("↶", tr("Отменить"), false, true, palette, font) { actions.aiTool("undo") }
+    AnimatedContent(
+        targetState = stage,
+        transitionSpec = {
+            (fadeIn(tween(170)) +
+                slideInVertically(spring(dampingRatio = 0.72f, stiffness = 460f)) { it / 3 } +
+                scaleIn(spring(dampingRatio = 0.72f, stiffness = 460f), initialScale = 0.94f)) togetherWith
+                (fadeOut(tween(110)) + slideOutVertically(tween(110)) { -it / 4 })
+        },
+        label = "aiWriteBarStage"
+    ) { cur ->
+        when (cur) {
+            AiBarStage.PROMPT -> {
+                val prompt = state.aiPrompt
+                Row(
+                    Modifier.fillMaxWidth().panelSurface(palette).padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(palette.func).clickable { actions.togglePanel(ActivePanel.AI_WRITE) },
+                        contentAlignment = Alignment.Center
+                    ) { Text("←", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
+                    Text(
+                        if (prompt.isEmpty()) tr("Что сделать? Например: «ответь вежливо», «переведи на английский»") else prompt,
+                        color = if (prompt.isEmpty()) palette.muted else palette.onLetter,
+                        fontFamily = font, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val ready = prompt.isNotBlank()
+                    val bg by animateColorAsState(if (ready) palette.accent else palette.func, tween(180), label = "aiSend")
+                    val sendScale by animateFloatAsState(
+                        targetValue = if (ready) 1f else 0.92f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = 500f),
+                        label = "aiSendScale"
+                    )
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
+                            .clip(CircleShape)
+                            .background(bg)
+                            .clickable(enabled = ready) { actions.aiTool("send") },
+                        contentAlignment = Alignment.Center
+                    ) { Text("↑", color = if (ready) palette.onAccent else palette.muted, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp) }
+                }
+            }
+            AiBarStage.REPLIES -> {
+                Row(
+                    Modifier.fillMaxWidth().panelSurface(palette).horizontalScroll(rememberScrollState()).padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape).background(palette.func).clickable { actions.aiTool("reply_close") },
+                        contentAlignment = Alignment.Center
+                    ) { Text("✕", color = palette.onFunc, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+                    state.aiReplyChoices.forEachIndexed { idx, reply ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val sc by animateFloatAsState(if (pressed) 0.94f else 1f, spring(0.58f, 650f), label = "replySc")
+                        val corner by animateDpAsState(if (pressed) 12.dp else 18.dp, spring(0.62f, 650f), label = "replyCr")
+                        Row(
+                            Modifier
+                                .widthIn(max = 260.dp)
+                                .graphicsLayer { scaleX = sc; scaleY = sc }
+                                .clip(RoundedCornerShape(corner))
+                                .background(if (idx == 0) palette.accent else palette.letter)
+                                .clickable(interactionSource = interaction, indication = null) { actions.aiTool("reply:$idx") }
+                                .padding(horizontal = 13.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                reply,
+                                color = if (idx == 0) palette.onAccent else palette.onLetter,
+                                fontFamily = font,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            AiBarStage.TOOLS -> {
+                Row(
+                    Modifier.fillMaxWidth().panelSurface(palette).horizontalScroll(rememberScrollState()).padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AnimatedVisibility(
+                        visible = state.aiCanUndo,
+                        enter = fadeIn(tween(150)) + expandHorizontally(spring(0.72f, 460f)) + scaleIn(spring(0.70f, 460f), initialScale = 0.84f),
+                        exit = fadeOut(tween(110)) + shrinkHorizontally(tween(140))
+                    ) {
+                        AiChip("↶", tr("Отменить"), false, true, palette, font) { actions.aiTool("undo") }
+                    }
+                    for (task in AiTask.TOOLS) {
+                        AiChip(task.icon, tr(task.title), state.aiTask == task.id, task == AiTask.PROOFREAD, palette, font) { actions.aiTool(task.id) }
+                    }
+                    AiChip(AiTask.CUSTOM.icon, tr(AiTask.CUSTOM.title), false, false, palette, font) { actions.aiTool("prompt") }
+                }
+            }
         }
-        for (task in AiTask.TOOLS) {
-            AiChip(task.icon, tr(task.title), state.aiTask == task.id, task == AiTask.PROOFREAD, palette, font) { actions.aiTool(task.id) }
-        }
-        AiChip(AiTask.CUSTOM.icon, tr(AiTask.CUSTOM.title), false, false, palette, font) { actions.aiTool("prompt") }
     }
 }
 
 @Composable
 private fun AiChip(icon: String, title: String, busy: Boolean, accent: Boolean, palette: KeyPalette, font: FontFamily, onClick: () -> Unit) {
-    // кнопка, над которой думает ИИ, мягко «дышит»
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val pulse = if (busy) {
-        rememberInfiniteTransition(label = "aiChip").animateFloat(0.55f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "aiChipA").value
+        rememberInfiniteTransition(label = "aiChip").animateFloat(0.68f, 1f, infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "aiChipA").value
     } else 1f
-    val bg = if (accent || busy) palette.accent else palette.func
-    val fg = if (accent || busy) palette.onAccent else palette.onFunc
+    val chipScale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.93f
+            busy -> 0.98f + 0.04f * pulse
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 620f),
+        label = "aiChipScale"
+    )
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 11.dp else 20.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 650f),
+        label = "aiChipCorner"
+    )
+    val bg by animateColorAsState(if (accent || busy) palette.accent else palette.func, tween(180), label = "aiChipBg")
+    val fg by animateColorAsState(if (accent || busy) palette.onAccent else palette.onFunc, tween(180), label = "aiChipFg")
     Row(
-        Modifier.clip(CircleShape).background(bg.copy(alpha = bg.alpha * pulse)).clickable(enabled = !busy, onClick = onClick)
+        Modifier
+            .graphicsLayer { scaleX = chipScale; scaleY = chipScale }
+            .clip(RoundedCornerShape(corner))
+            .background(bg.copy(alpha = bg.alpha * pulse))
+            .clickable(interactionSource = interaction, indication = null, enabled = !busy, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)

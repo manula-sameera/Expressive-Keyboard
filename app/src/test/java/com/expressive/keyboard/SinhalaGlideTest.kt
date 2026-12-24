@@ -59,8 +59,8 @@ class SinhalaGlideTest {
         install()
         val report = StringBuilder()
         for (lang in listOf(singlish, wijesekara, smart)) {
-            val lexicon = WordPredictorEngine.glideLexicon(lang)
-            val paths = lexicon.groupBy { it.word }
+            val lexicon = requireNotNull(WordPredictorEngine.sinhalaGlideLexicon(lang))
+            val paths = lexicon.words.groupBy { it.word }
             val keys = keys(lang)
             val r = Random(17)
             var top1 = 0
@@ -75,12 +75,12 @@ class SinhalaGlideTest {
                 val path = GlideEval().gesture(spelled, keys, r, 0.2f, 2)
                 if (path.size < 2) return@repeat
                 n++
-                val got = GlideDecoder.decode(path, keys, keyW, lexicon, 3)
+                val got = SinhalaGlide.decode(lang, path, null, keys, keyW, lexicon, 3)
                 if (got.firstOrNull() == word) top1++
                 if (word in got) top3++ else if (misses.size < 15) misses += "$word→$got"
             }
             val ms = (System.nanoTime() - t0) / 1e6 / n
-            report.appendLine("${lang.id}: paths ${lexicon.size}, n $n, first ${100 * top1 / n}%, top 3 ${100 * top3 / n}%, ${ms.toInt()} ms  $misses")
+            report.appendLine("${lang.id}: paths ${lexicon.words.size}, n $n, first ${100 * top1 / n}%, top 3 ${100 * top3 / n}%, ${ms.toInt()} ms  $misses")
             assertTrue(report.toString(), top3 > n * 0.75)
         }
         println(report)
@@ -93,7 +93,7 @@ class SinhalaGlideTest {
         install()
         repeat(3) { WordPredictorEngine.learn(singlish, "", "බ්ලොග්කරු") }
         for (lang in listOf(singlish, wijesekara, smart)) {
-            assertTrue(lang.id, WordPredictorEngine.glideLexicon(lang).any { it.word == "බ්ලොග්කරු" })
+            assertTrue(lang.id, requireNotNull(WordPredictorEngine.sinhalaGlideLexicon(lang)).words.any { it.word == "බ්ලොග්කරු" })
         }
         WordPredictorEngine.clearUserData()
     }

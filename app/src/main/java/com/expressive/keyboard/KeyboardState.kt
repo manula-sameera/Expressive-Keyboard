@@ -163,8 +163,6 @@ class KeyboardState {
             activePanel = value
         }
     var calculation by mutableStateOf<SuggestionChipModel?>(null)
-    /** Голосовая панель открыта удержанием микрофона — режим Rambler. */
-    var rambler by mutableStateOf(false)
     var toolbarOpen by mutableStateOf(false)
     var suggestions by mutableStateOf(SuggestionChipModel.EMPTY_ROW)
     /** Варианты китайского/японского ввода: показываются лентой вместо трёх подсказок. */
@@ -186,14 +184,22 @@ class KeyboardState {
     var autofillAsking by mutableStateOf(false)
     /** Идёт исправление текста — кнопка на панели крутится, по клавиатуре бежит сияние. */
     var aiBusy by mutableStateOf(false)
+    /** Идёт очистка голосового ввода в фоне (не блокирует набор, показывает ИИ-сияние). */
+    var voiceCleaning by mutableStateOf(false)
     /** Текст только что исправлен — короткая вспышка. Число растёт с каждым исправлением. */
     var aiDone by mutableIntStateOf(0)
+    /** Голосовой ввод только что очищен — короткая вспышка сияния. */
+    var voiceCleanDone by mutableIntStateOf(0)
+    /** Текущая подпись ИИ-оверлея («Кумо исправляет текст…», «Кумо чистит диктовку…»). */
+    var aiStatusLabel by mutableStateOf("")
     /** Своё указание для ИИ, которое печатается на клавиатуре (панель AI_PROMPT). */
     var aiPrompt by mutableStateOf("")
     /** Что ИИ делает сейчас (id задачи) — эта кнопка панели крутится. */
     var aiTask by mutableStateOf("")
     /** Последнюю правку ИИ можно отменить кнопкой на панели. */
     var aiCanUndo by mutableStateOf(false)
+    /** Готовые варианты ответа от серверного ИИ («3 ответа»). */
+    var aiReplyChoices by mutableStateOf<List<String>>(emptyList())
     /** Поле пустое: вместо подсказок — панель функций. */
     var fieldEmpty by mutableStateOf(false)
     /** На пустом поле панель функций убрали кнопкой меню — вместо неё подсказки первого слова. */
@@ -242,6 +248,7 @@ interface KeyboardActions {
     fun headerMenu()
     fun togglePanel(panel: ActivePanel)
     fun toggleVoice()
+    fun cancelVoice() {}
     fun openSettings()
     fun openVoiceFallback()
     /** Открыть настройки и сразу показать системный запрос доступа к микрофону. */
@@ -255,6 +262,13 @@ interface KeyboardActions {
     fun runPluginAction(pluginId: String, index: Int)
     /** Мгновенный ввод: буква уже вставлена при касании — заменить её вариантом (или убрать, если new пустой). */
     fun replaceLast(old: String, new: String)
+    fun glideStarted(first: Offset, keys: Map<Char, Offset>, width: Float) {}
+    /** Живой предпросмотр слова прямо во время свайпа (вызывается с троттлингом). */
+    fun glideMoved(path: List<Offset>, keys: Map<Char, Offset>, keyWidth: Float, tapLetter: String? = null) {}
+    /** Свайп прервался или оказался коротким нажатием — убрать временный предпросмотр. */
+    fun glideCanceled(tapLetter: String? = null) {}
+    fun glidePending(): Boolean = false
+    fun acceptsShortGlide(pair: String): Boolean = false
     /** tapLetter — буква, уже вставленная мгновенным вводом с первой клавиши свайпа: слово заменит её. */
     fun commitGlide(path: List<Offset>, keys: Map<Char, Offset>, keyWidth: Float, tapLetter: String? = null, timesMs: List<Double>? = null)
     fun switchKeyboard()
@@ -299,12 +313,12 @@ interface KeyboardActions {
     fun swipeSpaceVertical(direction: Int) {}
     /** Свайп по ⌫ закончился: delete — стереть выделенное, иначе оставить текст как был. */
     fun backspaceSelectDone(delete: Boolean) {}
-    /** Удержание микрофона: Rambler — диктовка без спешки, ИИ убирает «э-э», повторы и оговорки. */
-    fun rambler() {}
     /** Поле ввода мода: submit — отправить набранное (✓), иначе закрыть без отправки (←). */
     fun scriptPromptDone(submit: Boolean) {}
     /** Панель автозаполнения: ask — спросить службу ещё раз, enable — включить чипы, choose — выбрать службу. */
     fun autofill(id: String) {}
+    /** Есть ли что стирать: автоповтор ⌫ не вибрирует и не шлёт пустые удаления в пустом поле. */
+    fun canDeleteBackward(): Boolean = true
 }
 
 /**
@@ -341,6 +355,7 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun headerMenu() = guard { a.headerMenu() }
     override fun togglePanel(panel: ActivePanel) = guard { a.togglePanel(panel) }
     override fun toggleVoice() = guard { a.toggleVoice() }
+    override fun cancelVoice() = guard { a.cancelVoice() }
     override fun openSettings() = guard { a.openSettings() }
     override fun openVoiceFallback() = guard { a.openVoiceFallback() }
     override fun requestMicPermission() = guard { a.requestMicPermission() }
@@ -351,6 +366,12 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun commitSymbol(text: String) = guard { a.commitSymbol(text) }
     override fun runPluginAction(pluginId: String, index: Int) = guard { a.runPluginAction(pluginId, index) }
     override fun replaceLast(old: String, new: String) = guard { a.replaceLast(old, new) }
+    override fun glideStarted(first: Offset, keys: Map<Char, Offset>, width: Float) = guard { a.glideStarted(first, keys, width) }
+    override fun glideMoved(path: List<Offset>, keys: Map<Char, Offset>, keyWidth: Float, tapLetter: String?) =
+        guard { a.glideMoved(path, keys, keyWidth, tapLetter) }
+    override fun glideCanceled(tapLetter: String?) = guard { a.glideCanceled(tapLetter) }
+    override fun glidePending() = a.glidePending()
+    override fun acceptsShortGlide(pair: String) = a.acceptsShortGlide(pair)
     override fun commitGlide(path: List<Offset>, keys: Map<Char, Offset>, keyWidth: Float, tapLetter: String?, timesMs: List<Double>?) =
         guard { a.commitGlide(path, keys, keyWidth, tapLetter, timesMs) }
     override fun switchKeyboard() = guard { a.switchKeyboard() }
@@ -376,9 +397,33 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun spaceHold() = guard { a.spaceHold() }
     override fun backspaceSelect(words: Int) = guard { a.backspaceSelect(words) }
     override fun backspaceSelectDone(delete: Boolean) = guard { a.backspaceSelectDone(delete) }
-    override fun rambler() = guard { a.rambler() }
     override fun scriptPromptDone(submit: Boolean) = guard { a.scriptPromptDone(submit) }
     override fun autofill(id: String) = guard { a.autofill(id) }
+    // не guard: это проверка, а не действие — ошибка не должна считаться сбоем нажатия
+    override fun canDeleteBackward(): Boolean = runCatching { a.canDeleteBackward() }.getOrDefault(true)
+}
+
+/**
+ * Есть ли что стирать по ⌫ — без обращений к полю ввода там, где ответ уже известен.
+ *
+ * Составной текст, отмена автозамены и прямой ввод (TYPE_NULL: терминалы, игры) всегда разрешают
+ * удаление: у них свои правила, а KEYCODE_DEL в терминале — единственный способ стереть символ.
+ * Известное смещение курсора решает всё без IPC: в начале пустого поля стирать нечего, при
+ * выделении — есть что. Только когда поле не сообщает смещения, спрашиваем у него текст.
+ */
+internal fun canDeleteInEditor(
+    hasComposing: Boolean,
+    hasUndo: Boolean,
+    directTyping: Boolean,
+    selStart: Int,
+    selEnd: Int,
+    hasBeforeOrSelected: () -> Boolean
+): Boolean = when {
+    hasComposing || hasUndo || directTyping -> true
+    selStart > 0 -> true
+    selStart >= 0 && selStart != selEnd -> true
+    selStart == 0 && selEnd == 0 -> false
+    else -> hasBeforeOrSelected()
 }
 
 @Stable
@@ -396,9 +441,84 @@ class VoiceInput(
         private set
     var rms by mutableFloatStateOf(0f)
         private set
+    /** Активен облачный режим Whisper (запись → отправка → распознавание). */
+    var whisperMode by mutableStateOf(false)
+        private set
+    /** Идёт отправка и распознавание аудио через Whisper (кнопка временно занята). */
+    var processing by mutableStateOf(false)
+        private set
+    /** Продолжительность текущей записи Whisper в секундах. */
+    var elapsedSec by mutableIntStateOf(0)
+        private set
+    /** Системное распознавание завершило слушать и ждёт финальный текст от службы. */
+    var recognizing by mutableStateOf(false)
+        private set
+    /** Показать встроенный в шапку запрос разрешения на микрофон. */
+    var permissionPrompt by mutableStateOf(false)
+        private set
+    /** Краткая ошибка встроенного статуса в шапке (автоскрывается через ~2.2 сек). */
+    var inlineError by mutableStateOf("")
+        private set
     /** Встроенное распознавание не работает — показать кнопку другого голосового ввода. */
     var needsFallback by mutableStateOf(false)
         private set
+
+    val isInlineActive: Boolean
+        get() = listening || recognizing || processing || permissionPrompt || needsFallback || inlineError.isNotEmpty()
+
+    internal fun setExternalState(
+        isListening: Boolean,
+        statusText: String,
+        partialText: String = "",
+        whisper: Boolean = true,
+        isProcessing: Boolean = false,
+        elapsed: Int = 0
+    ) {
+        listening = isListening
+        recognizing = false
+        status = statusText
+        partial = partialText
+        whisperMode = whisper
+        processing = isProcessing
+        elapsedSec = elapsed
+        permissionPrompt = false
+        inlineError = ""
+        if (!isListening) rms = 0f
+        needsFallback = false
+    }
+
+    internal fun requestInlinePermission() {
+        listening = false
+        recognizing = false
+        processing = false
+        whisperMode = false
+        elapsedSec = 0
+        rms = 0f
+        inlineError = ""
+        needsFallback = false
+        permissionPrompt = true
+        status = tr("Нужен доступ к микрофону")
+    }
+
+    internal fun showInlineError(message: String) {
+        listening = false
+        recognizing = false
+        processing = false
+        whisperMode = false
+        permissionPrompt = false
+        elapsedSec = 0
+        rms = 0f
+        inlineError = message
+    }
+
+    internal fun clearInlineError() {
+        inlineError = ""
+    }
+
+    internal fun updateExternalMeter(level: Float, elapsed: Int) {
+        rms = level
+        elapsedSec = elapsed
+    }
     private var recognizer: SpeechRecognizer? = null
     /** Кто сейчас распознаёт: null — системный сервис по умолчанию, иначе явный компонент. */
     private var engine: ComponentName? = null
@@ -410,8 +530,6 @@ class VoiceInput(
     private var lastLanguage: KeyboardLanguage? = null
     /** Идёт запуск/распознавание; после stop() поздние ошибки отмены не показываем. */
     private var active = false
-    /** Rambler: длинные паузы не обрывают запись, после каждой фразы слушаем дальше, пока не нажмут на микрофон. */
-    private var continuous = false
 
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -424,7 +542,10 @@ class VoiceInput(
     fun refreshPermission() {
         val granted = hasPermission()
         if (permissionGranted != granted) permissionGranted = granted
-        if (granted && status == tr("Нужен доступ к микрофону")) status = tr("Нажмите на микрофон и говорите")
+        if (granted) {
+            permissionPrompt = false
+            if (status == tr("Нужен доступ к микрофону")) status = tr("Нажмите на микрофон и говорите")
+        }
     }
 
     private val listener = object : RecognitionListener {
@@ -435,16 +556,20 @@ class VoiceInput(
             heardSomething = true
         }
         override fun onRmsChanged(rmsdB: Float) {
-            rms = rmsdB
+            // Нормализуем стандартный диапазон Android SpeechRecognizer (-2..10 dB) в 0..10
+            val norm = (((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) * 10f
+            rms = rms * 0.45f + norm * 0.55f
         }
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEndOfSpeech() {
             listening = false
+            recognizing = true
             rms = 0f
             status = tr("Распознаю…")
         }
         override fun onError(error: Int) {
             listening = false
+            recognizing = false
             rms = 0f
             if (!active) return
             // сервис не смог даже начать — пробуем следующий установленный
@@ -458,22 +583,28 @@ class VoiceInput(
                 return
             }
             active = false
-            status = when (error) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> tr("Не расслышал. Нажмите на микрофон ещё раз")
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> tr("Нет интернета для распознавания речи")
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> tr("Нужен доступ к микрофону")
-                SpeechRecognizer.ERROR_AUDIO -> tr("Микрофон занят другим приложением")
-                12, 13 -> tr("Этот язык не поддерживается распознаванием")
+            val errMsg = when (error) {
+                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> tr("Не расслышал")
+                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> tr("Нет интернета")
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                    permissionPrompt = true
+                    tr("Нужен доступ к микрофону")
+                }
+                SpeechRecognizer.ERROR_AUDIO -> tr("Микрофон занят")
+                12, 13 -> tr("Язык не поддерживается")
                 else -> {
                     needsFallback = true
-                    tr("Распознавание не сработало. Попробуйте голосовой ввод другой клавиатуры")
+                    tr("Сбой распознавания")
                 }
             }
+            status = errMsg
+            if (!needsFallback && !permissionPrompt) inlineError = errMsg
             destroyRecognizer()
         }
         override fun onResults(results: Bundle?) {
             active = false
             listening = false
+            recognizing = false
             rms = 0f
             val all = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
             // вариант без «звёздочек» вместо слов — если сервис всё-таки прикрыл часть слов, а часть вариантов нет
@@ -482,8 +613,11 @@ class VoiceInput(
                 partial = ""
                 status = tr("Вставлено: {0}", best)
                 onResult(best)
-            } else status = tr("Речь не распознана")
-            if (continuous) lastLanguage?.let { launch(it) } else destroyRecognizer()
+            } else {
+                status = tr("Речь не распознана")
+                inlineError = tr("Речь не распознана")
+            }
+            destroyRecognizer()
         }
         override fun onPartialResults(partialResults: Bundle?) {
             val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
@@ -492,10 +626,16 @@ class VoiceInput(
         override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
-    fun start(language: KeyboardLanguage, rambler: Boolean = false) {
-        continuous = rambler
+    fun start(language: KeyboardLanguage) {
+        whisperMode = false
+        processing = false
+        recognizing = false
+        permissionPrompt = false
+        inlineError = ""
+        elapsedSec = 0
         refreshPermission()
         if (!permissionGranted) {
+            permissionPrompt = true
             status = tr("Нужен доступ к микрофону")
             return
         }
@@ -505,7 +645,7 @@ class VoiceInput(
         if (options.isEmpty()) {
             if (onNoEngine()) return
             needsFallback = true
-            status = tr("На устройстве нет службы распознавания речи. Нажмите «Другой голосовой ввод»")
+            status = tr("Нет службы речи")
             return
         }
         launch(language)
@@ -552,6 +692,7 @@ class VoiceInput(
                     optionIndex++
                     launch(language)
                 } else {
+                    active = false
                     needsFallback = true
                     status = tr("Не удалось запустить распознавание")
                 }
@@ -569,16 +710,10 @@ class VoiceInput(
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             VoiceBridge.uncensored(this)
-            if (continuous) {
-                // подумать посреди фразы можно: запись не обрывается на первой же паузе
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6000L)
-            }
         }
         partial = ""
         listening = true
-        status = if (continuous) tr("Rambler: говорите свободно, ИИ уберёт лишнее") else tr("Слушаю ({0})…", language.label)
+        status = tr("Слушаю ({0})…", language.label)
         runCatching { r.startListening(intent) }.onFailure {
             listening = false
             destroyRecognizer()
@@ -586,6 +721,7 @@ class VoiceInput(
                 optionIndex++
                 launch(language)
             } else {
+                active = false
                 needsFallback = true
                 status = tr("Не удалось запустить распознавание")
             }
@@ -599,9 +735,31 @@ class VoiceInput(
         onDevice = false
     }
 
+    /** Завершить прослушивание и дождаться финального распознавания (без сброса уже сказанного). */
+    fun finishListening() {
+        if (!listening) return
+        listening = false
+        recognizing = true
+        rms = 0f
+        status = tr("Распознаю…")
+        val ok = runCatching { recognizer?.stopListening() }.isSuccess
+        if (!ok) {
+            val fallbackText = partial.trim()
+            stop()
+            if (fallbackText.isNotEmpty()) onResult(fallbackText)
+        }
+    }
+
     fun stop() {
         active = false
-        continuous = false
+        whisperMode = false
+        processing = false
+        recognizing = false
+        permissionPrompt = false
+        needsFallback = false
+        elapsedSec = 0
+        inlineError = ""
+        partial = ""
         runCatching { recognizer?.cancel() }
         destroyRecognizer()
         listening = false
@@ -609,8 +767,18 @@ class VoiceInput(
     }
 
     fun release() {
+        active = false
+        whisperMode = false
+        processing = false
+        recognizing = false
+        permissionPrompt = false
+        needsFallback = false
+        elapsedSec = 0
+        inlineError = ""
+        partial = ""
         destroyRecognizer()
         listening = false
+        rms = 0f
     }
 }
 
@@ -621,4 +789,4 @@ internal const val SAME_CODE_MS = 4_000L
 /** Сколько скрытая запись (IS_SENSITIVE) остаётся в панели буфера. */
 internal const val SECRET_CLIP_MS = 60 * 60_000L
 /** Сколько минимум показывается анимация улучшения текста. */
-internal const val MIN_AI_ANIM_MS = 700L
+internal const val MIN_AI_ANIM_MS = 260L
