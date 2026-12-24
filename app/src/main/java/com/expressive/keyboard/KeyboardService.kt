@@ -159,6 +159,9 @@ internal data class FieldFlags(
     val directTyping: Boolean = false
 )
 
+/** Сколько ждать записей после просьбы из панели автозаполнения. */
+private const val AUTOFILL_WAIT_MS = 2500L
+
 /** Подсказка «↶ …»: вернуть только что стёртый кусок текста. */
 private const val RESTORE_DELETED = "\u0000restore"
 
@@ -757,7 +760,7 @@ class ComposeKeyboardService : InputMethodService(),
             android.util.Size((64 * d).toInt(), (34 * d).toInt()),
             android.util.Size((200 * d).toInt(), (38 * d).toInt())
         ).setStyle(styles).build()
-        InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
+        InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(10).build()
     }.getOrNull()
 
     /** Есть ли где показать чипы автозаполнения: включены в настройках и видна верхняя панель. */
@@ -773,6 +776,7 @@ class ComposeKeyboardService : InputMethodService(),
         // каждый ответ — своё поколение: подсказки, раздутые для прошлого поля (или после ухода из поля),
         // приходят асинхронно и не должны заменить подсказки нового поля
         val gen = ++inlineGeneration
+        if (list.isNotEmpty()) stopAutofillAsking()
         if (!canShowInlineSuggestions()) {
             kb.inlineSuggestions = emptyList()
             return false
@@ -800,6 +804,8 @@ class ComposeKeyboardService : InputMethodService(),
         list.forEachIndexed { i, s ->
             runCatching {
                 s.inflate(this, size, mainExecutor) { v ->
+                    // запись выбрана в панели автозаполнения — поле заполнит служба, а мы возвращаем клавиши
+                    v?.setOnClickListener { if (kb.panel == ActivePanel.AUTOFILL) kb.panel = ActivePanel.KEYBOARD }
                     views[i] = v
                     done()
                 }
@@ -808,8 +814,43 @@ class ComposeKeyboardService : InputMethodService(),
         return true
     }
 
+    private var autofillWait: Job? = null
+
+    private fun stopAutofillAsking() {
+        autofillWait?.cancel()
+        kb.autofillAsking = false
+    }
+
+    /**
+     * Попросить службу найти записи для поля — то же, что пункт «Автозаполнение» в меню поля. Поле может его
+     * не поддерживать (веб-страницы, часть приложений), и клавиатура об этом не узнает, поэтому ждём недолго.
+     */
+    private fun askAutofill() {
+        val ic = currentInputConnection ?: return
+        stopAutofillAsking()
+        kb.autofillAsking = true
+        autofillWait = serviceScope.launch {
+            delay(AUTOFILL_WAIT_MS)
+            kb.autofillAsking = false
+        }
+        ic.performContextMenuAction(android.R.id.autofill)
+    }
+
+    override fun autofill(id: String) {
+        HapticsEngine.keyPress(this, inputView, settings, false)
+        when (id) {
+            "ask" -> askAutofill()
+            "enable" -> KeyboardPrefs.edit(this) { putBoolean("autofill_inline", true) }
+            "choose" -> startActivity(
+                Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        stopAutofillAsking()
         ScriptHost.closeModScreen()
         deletedText = null
         redoDeletedText = null
@@ -3178,6 +3219,7 @@ class ComposeKeyboardService : InputMethodService(),
         val next = if (old == panel) ActivePanel.KEYBOARD else panel
         if (old == ActivePanel.VOICE && next != ActivePanel.VOICE) voice.stop()
         if (next == ActivePanel.CLIPBOARD) syncClipboard()
+        if (next == ActivePanel.AUTOFILL && kb.inlineSuggestions.isEmpty() && canShowInlineSuggestions()) askAutofill()
         if (next == ActivePanel.EMOJI || next == ActivePanel.EMOJI_SEARCH) EmojiCatalog.warmUp(this, now = true)
         if (next == ActivePanel.EMOJI_SEARCH) {
             kb.emojiQuery = ""
@@ -4365,6 +4407,7 @@ class ComposeKeyboardService : InputMethodService(),
         val panel = when (id.lowercase()) {
             "emoji" -> ActivePanel.EMOJI
             "clipboard" -> ActivePanel.CLIPBOARD
+            "autofill" -> if (AutofillProviders.supported) ActivePanel.AUTOFILL else ActivePanel.KEYBOARD
             "translate", "translator" -> ActivePanel.TRANSLATE
             "gif" -> ActivePanel.GIF
             "voice" -> ActivePanel.VOICE

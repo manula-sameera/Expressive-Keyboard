@@ -182,6 +182,8 @@ class KeyboardState {
     var smsCodeReady by mutableStateOf(false)
     /** Поле похоже на поле для кода (цифры или подсказка «код»). */
     var codeField by mutableStateOf(false)
+    /** Служба автозаполнения ищет записи по просьбе из панели — ответа ещё нет. */
+    var autofillAsking by mutableStateOf(false)
     /** Идёт исправление текста — кнопка на панели крутится, по клавиатуре бежит сияние. */
     var aiBusy by mutableStateOf(false)
     /** Текст только что исправлен — короткая вспышка. Число растёт с каждым исправлением. */
@@ -301,6 +303,8 @@ interface KeyboardActions {
     fun rambler() {}
     /** Поле ввода мода: submit — отправить набранное (✓), иначе закрыть без отправки (←). */
     fun scriptPromptDone(submit: Boolean) {}
+    /** Панель автозаполнения: ask — спросить службу ещё раз, enable — включить чипы, choose — выбрать службу. */
+    fun autofill(id: String) {}
 }
 
 /**
@@ -374,6 +378,7 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun backspaceSelectDone(delete: Boolean) = guard { a.backspaceSelectDone(delete) }
     override fun rambler() = guard { a.rambler() }
     override fun scriptPromptDone(submit: Boolean) = guard { a.scriptPromptDone(submit) }
+    override fun autofill(id: String) = guard { a.autofill(id) }
 }
 
 @Stable

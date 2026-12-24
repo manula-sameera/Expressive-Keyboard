@@ -119,7 +119,7 @@ kb.addButton({ title: "Привет", icon: "👋", toolbar: true, onClick: func
 | `kb.language()` / `kb.setLanguage(id)` / `kb.languages()` | Текущий язык / сменить / включённые языки |
 | `kb.shift()` / `kb.setShift(s)` | `off`, `single`, `caps` |
 | `kb.field()` | `{ package, inputType, password, multiLine, action, hint }` |
-| `kb.openPanel(id)` / `kb.closePanel()` | `keyboard`, `emoji`, `clipboard`, `translate`, `gif`, `voice`, `plugins`, `plugin:<id мода>/<id панели>` |
+| `kb.openPanel(id)` / `kb.closePanel()` | `keyboard`, `emoji`, `clipboard`, `autofill`, `translate`, `gif`, `voice`, `plugins`, `plugin:<id мода>/<id панели>` |
 | `kb.status(text)` / `kb.toast(text)` | Строка состояния на панели плагинов / всплывающее сообщение |
 | `kb.vibrate(ms)` / `kb.hide()` | Вибрация / скрыть клавиатуру |
 | `kb.clipboard()` / `kb.copy(text)` | История буфера (*clipboard*) / скопировать |
