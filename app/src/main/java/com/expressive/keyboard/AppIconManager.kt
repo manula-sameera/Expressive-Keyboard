@@ -19,7 +19,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,7 +53,8 @@ internal enum class AppIconOption(
     val id: String,
     val title: String,
     val aliasClass: String,
-    @DrawableRes val mipmapRes: Int
+    @DrawableRes val mipmapRes: Int,
+    val detail: String? = null
 ) {
     DEFAULT("default", "Новая", "com.expressive.keyboard.LauncherDefault", R.mipmap.ic_launcher),
     CLASSIC("classic", "Старая", "com.expressive.keyboard.LauncherClassic", R.mipmap.ic_launcher_classic);
@@ -138,12 +141,15 @@ internal object AppIcons {
     fun apply(context: Context, target: AppIconOption): Result<Unit> = runCatching {
         val pm = context.packageManager
         val pkg = context.packageName
+        val previous = current(context)
         pm.setComponentEnabledSetting(
             ComponentName(pkg, target.aliasClass),
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
             PackageManager.DONT_KILL_APP
         )
+        // The last update without DONT_KILL_APP must change the previously visible alias.
         val others = AppIconOption.entries.filter { it != target }
+            .sortedBy { if (it == previous) 1 else 0 }
         others.forEachIndexed { idx, opt ->
             val flags = if (idx == others.lastIndex) 0 else PackageManager.DONT_KILL_APP
             pm.setComponentEnabledSetting(
@@ -185,6 +191,7 @@ private fun rememberAdaptiveIconPreview(mipmapRes: Int, sizePx: Int): ImageBitma
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppIconPickerCard(settings: KeyboardSettings) {
     val context = LocalContext.current
@@ -205,9 +212,11 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
                 "Иконка приложения",
                 "При смене иконки настройки закроются, чтобы рабочий стол сразу обновил значок"
             )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                maxItemsInEachRow = 2
             ) {
                 AppIconOption.entries.forEach { option ->
                     val selected = active == option
@@ -237,7 +246,7 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
                             .clip(RoundedCornerShape(tileCorner))
                             .background(tileBg)
                             .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(tileCorner))
-                            .clickable {
+                            .selectable(selected = selected, role = Role.RadioButton) {
                                 if (active != option && hidden) {
                                     // Значок скрыт: только запоминаем выбор, он применится при показе
                                     HapticsEngine.tick(context, view, settings)
@@ -273,7 +282,7 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
                             if (preview != null) {
                                 Image(
                                     bitmap = preview,
-                                    contentDescription = tr(option.title),
+                                    contentDescription = null,
                                     modifier = Modifier
                                         .size(56.dp)
                                         .graphicsLayer {
@@ -307,15 +316,32 @@ internal fun AppIconPickerCard(settings: KeyboardSettings) {
                                 }
                             }
                         }
-                        Text(
-                            tr(option.title),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) cs.onPrimaryContainer else cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                tr(option.title),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                            option.detail?.let { detail ->
+                                Text(
+                                    tr(detail),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                    minLines = 2,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
             }

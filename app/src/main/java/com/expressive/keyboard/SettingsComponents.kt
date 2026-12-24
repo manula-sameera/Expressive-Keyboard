@@ -61,6 +61,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,8 +74,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
@@ -243,6 +247,29 @@ internal fun StepRow(n: Int, title: String, done: Boolean, action: String, isNex
     }
 }
 
+private fun contrastRatio(fg: Color, bg: Color): Float {
+    val opaqueBg = bg.copy(alpha = 1f)
+    val composedFg = if (fg.alpha < 1f) fg.compositeOver(opaqueBg) else fg
+    val l1 = max(composedFg.luminance(), opaqueBg.luminance())
+    val l2 = min(composedFg.luminance(), opaqueBg.luminance())
+    return (l1 + 0.05f) / (l2 + 0.05f)
+}
+
+private fun ensureReadableOn(preferred: Color, bg: Color, minRatio: Float = 4.5f): Color {
+    if (contrastRatio(preferred, bg) >= minRatio) return preferred
+    val darkText = Color(0xFF111111)
+    val lightText = Color.White
+    return if (contrastRatio(darkText, bg) >= contrastRatio(lightText, bg)) darkText else lightText
+}
+
+private fun ensurePlaceholderOn(baseFg: Color, bg: Color): Color {
+    val soft = baseFg.copy(alpha = 0.78f)
+    if (contrastRatio(soft, bg) >= 4.5f) return soft
+    val strong = baseFg.copy(alpha = 0.90f)
+    if (contrastRatio(strong, bg) >= 4.5f) return strong
+    return baseFg
+}
+
 /** Поле-«таблетка» M3 Expressive: залитое, без рамки; при фокусе меняет оттенок и подсвечивает иконку. */
 @Composable
 internal fun PillField(
@@ -259,11 +286,21 @@ internal fun PillField(
     val cs = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val rest = if (tonal) cs.secondaryContainer else cs.surfaceContainerHighest
-    val bg by animateColorAsState(if (focused) cs.primaryContainer else rest, label = "pillBg")
-    val tint by animateColorAsState(
-        if (focused) cs.onPrimaryContainer else if (tonal) cs.onSecondaryContainer else cs.onSurfaceVariant, label = "pillTint"
-    )
+    val restBg = if (tonal) cs.secondaryContainer else cs.surfaceContainerHighest
+    val targetBg = if (focused) cs.primaryContainer else restBg
+    val preferredFg = when {
+        focused -> cs.onPrimaryContainer
+        tonal -> cs.onSecondaryContainer
+        else -> cs.onSurface
+    }
+    val safeFg = remember(preferredFg, targetBg) { ensureReadableOn(preferredFg, targetBg) }
+    val safePlaceholder = remember(safeFg, targetBg) { ensurePlaceholderOn(safeFg, targetBg) }
+    val safeCursor = remember(cs.primary, targetBg, safeFg) {
+        if (contrastRatio(cs.primary, targetBg) >= 3.2f) cs.primary else safeFg
+    }
+    val bg by animateColorAsState(targetBg, label = "pillBg")
+    val contentColor by animateColorAsState(safeFg, label = "pillContent")
+    val placeholderColor by animateColorAsState(safePlaceholder, label = "pillPlaceholder")
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -276,17 +313,28 @@ internal fun PillField(
         shape = RoundedCornerShape(28.dp),
         singleLine = singleLine,
         interactionSource = interaction,
-        placeholder = { Text(tr(placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(icon, null, tint = tint, modifier = Modifier.padding(start = 6.dp)) },
+        placeholder = { Text(tr(placeholder), color = placeholderColor, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(icon, null, tint = contentColor, modifier = Modifier.padding(start = 6.dp)) },
         trailingIcon = {
             AnimatedVisibility(value.isNotEmpty(), enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = 600f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
-                IconButton(onClick = { onValueChange("") }) { Icon(Icons.Rounded.Close, tr("Очистить")) }
+                IconButton(onClick = { onValueChange("") }) { Icon(Icons.Rounded.Close, tr("Очистить"), tint = contentColor) }
             }
         },
         keyboardOptions = keyboardOptions,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = bg, unfocusedContainerColor = bg,
-            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            focusedContainerColor = bg,
+            unfocusedContainerColor = bg,
+            focusedTextColor = contentColor,
+            unfocusedTextColor = contentColor,
+            focusedPlaceholderColor = placeholderColor,
+            unfocusedPlaceholderColor = placeholderColor,
+            focusedLeadingIconColor = contentColor,
+            unfocusedLeadingIconColor = contentColor,
+            focusedTrailingIconColor = contentColor,
+            unfocusedTrailingIconColor = contentColor,
+            cursorColor = safeCursor,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
             disabledIndicatorColor = Color.Transparent
         )
     )
@@ -396,7 +444,13 @@ internal fun Modifier.roundedLayer(radius: () -> androidx.compose.ui.unit.Dp): M
 
 /** Пункт группы: при нажатии углы «набухают» — морфинг формы M3 Expressive; при переходе из поиска подсвечивается. */
 @Composable
-internal fun GroupItem(onClick: (() -> Unit)? = null, searchKey: String? = null, content: @Composable () -> Unit) {
+internal fun GroupItem(
+    onClick: (() -> Unit)? = null,
+    searchKey: String? = null,
+    toggleValue: Boolean? = null,
+    onToggle: ((Boolean) -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val host = LocalSearchFocus.current
@@ -448,8 +502,19 @@ internal fun GroupItem(onClick: (() -> Unit)? = null, searchKey: String? = null,
                 else Modifier
             )
             .then(
-                if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
-                else Modifier
+                when {
+                    toggleValue != null && onToggle != null -> Modifier.toggleable(
+                        value = toggleValue,
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Switch,
+                        onValueChange = onToggle
+                    )
+                    onClick != null -> Modifier.clickable(
+                        interactionSource = interaction, indication = LocalIndication.current, onClick = onClick
+                    )
+                    else -> Modifier
+                }
             )
     ) { content() }
 }
@@ -476,7 +541,7 @@ internal fun ItemTitle(icon: ImageVector, title: String, subtitle: String?) {
 
 @Composable
 internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    GroupItem(onClick = { onChange(!checked) }, searchKey = title) {
+    GroupItem(searchKey = title, toggleValue = checked, onToggle = onChange) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -485,7 +550,8 @@ internal fun ToggleItem(icon: ImageVector, title: String, subtitle: String?, che
             Box(Modifier.weight(1f)) { ItemTitle(icon, title, subtitle) }
             Switch(
                 checked = checked,
-                onCheckedChange = onChange,
+                onCheckedChange = null,
+                modifier = Modifier.minimumInteractiveComponentSize(),
                 thumbContent = if (checked) {
                     { Icon(Icons.Rounded.Check, null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
                 } else null
@@ -529,16 +595,22 @@ internal fun SliderItem(
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
     var lastPreview by remember { mutableLongStateOf(0L) }
+    val sliderName = tr(title)
+    val displayValue = format(local)
     GroupItem(searchKey = title) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                modifier = Modifier.clearAndSetSemantics { },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 IconBadge(icon)
-                Text(tr(title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(sliderName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 Box(
                     Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        format(local),
+                        displayValue,
                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -559,7 +631,10 @@ internal fun SliderItem(
                 onValueChangeFinished = { onCommit(local) },
                 valueRange = range,
                 steps = steps,
-                modifier = Modifier.padding(start = 56.dp)
+                modifier = Modifier.padding(start = 56.dp).semantics {
+                    contentDescription = sliderName
+                    stateDescription = displayValue
+                }
             )
         }
     }
@@ -734,14 +809,14 @@ internal fun StylePreview(settings: KeyboardSettings, spec: WavySpec) {
     }
 }
 
-/** Плитка категории на главном экране: иконка в фигуре Expressive своего цвета. */
+/** Плитка категории на главном экране: иконка в фигуре Expressive в едином цвете иконок настроек (как в «Возможности»). */
 @Composable
 internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean, expressive: Boolean, subtitle: String = page.subtitle, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val (bg, fg) = when (index % 3) {
-        0 -> cs.primaryContainer to cs.onPrimaryContainer
-        1 -> cs.secondaryContainer to cs.onSecondaryContainer
-        else -> cs.tertiaryContainer to cs.onTertiaryContainer
+    val (bg, fg) = if (selected) {
+        cs.primary to cs.onPrimary
+    } else {
+        cs.secondaryContainer to cs.onSecondaryContainer
     }
     val spec = remember(page, expressive) { if (expressive) WavySpec.of(page.shape) else WavySpec.Circle }
     val interaction = remember { MutableInteractionSource() }
@@ -773,7 +848,7 @@ internal fun CategoryTile(page: SettingsPage, index: Int, selected: Boolean, exp
 internal val SWATCHES = listOf(
     0xFF6750A4, 0xFF8E4EC6, 0xFFB5338A, 0xFFD32F5B, 0xFFE5484D, 0xFFF76B15,
     0xFFFFA000, 0xFFE2B714, 0xFF8BC34A, 0xFF30A46C, 0xFF12A594, 0xFF00A2C7,
-    0xFF0090FF, 0xFF3E63DD, 0xFF5B5BD6, 0xFF795548, 0xFF607D8B, 0xFF1C1B1F
+    0xFF0090FF, 0xFF3E63DD, 0xFF5B5BD6, 0xFF795548, 0xFF607D8B, 0xFF000000
 ).map { it.toInt() }
 
 /** Цвет в виде «печеньки» с галочкой, если выбран. */
@@ -783,11 +858,15 @@ internal fun ColorDot(color: Color, selected: Boolean, size: Dp = 44.dp, onClick
     val spec = remember(full) { if (full) WavySpec(ShapeProfile.SINE, 9, 0.07f) else WavySpec.Circle }
     val scale by animateFloatAsState(if (selected) 1f else 0.86f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "dotScale")
     val rot by animateFloatAsState(if (selected) 40f else 0f, spring(dampingRatio = 0.6f, stiffness = 200f), label = "dotRot")
+    val ringBorder = if (color == Color.Black) Color.White.copy(alpha = if (selected) 0.48f else 0.24f) else Color.Transparent
     Box(
         Modifier.size(size).graphicsLayer {
             scaleX = scale
             scaleY = scale
         }.wavyBackground(if (selected) spec else WavySpec.Circle, color) { rot }
+            .let { mod ->
+                if (ringBorder.alpha > 0f && !selected) mod.border(1.5.dp, ringBorder, CircleShape) else mod
+            }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

@@ -63,7 +63,7 @@ class GlideEval {
         return out
     }
 
-    private fun accuracy(lexicon: List<GlideWord>, keys: Map<Char, Offset>, words: List<String>, noise: Float, smooth: Int, n: Int, seed: Int): Double {
+    private fun accuracy(lexicon: List<Pair<String, Float>>, keys: Map<Char, Offset>, words: List<String>, noise: Float, smooth: Int, n: Int, seed: Int): Double {
         val r = Random(seed)
         val pool = words.take(20_000).filter { w -> w.length >= 2 && w.all { keys.containsKey(it) } }
         val weights = DoubleArray(pool.size) { 1.0 / (it + 30.0) }
@@ -153,7 +153,7 @@ class GlideEval {
                 name, n, 100.0 * top1 / n, 100.0 * top3 / n, ms, misses))
         }
         val out = File("build/eval/glide.txt")
-        out.parentFile?.mkdirs()
+        out.parentFile.mkdirs()
         out.writeText(report.toString())
         println(report)
     }

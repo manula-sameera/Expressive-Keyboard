@@ -1,8 +1,8 @@
 import java.util.Properties
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
-import java.security.MessageDigest
 import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 import java.util.zip.CRC32
@@ -22,26 +22,33 @@ val packDirs = emojiPackStyles.map { "emoji/$it" }
 /** Отдельные файлы assets, уходящие в наборы (.txt сжимаются в XZ внутри архива). */
 val packFiles = listOf("dict/ru_bi.txt", "dict/ru_tri.txt", "dict/ru_more.txt")
 /**
- * Нейросеть ruBERT-tiny2 (контекстные подсказки для русского и английского, ~54 МБ) и движок ONNX Runtime
+ * Нейросеть ruBERT-tiny2 (контекстные подсказки для русского и английского, ~29 МБ) и движок ONNX Runtime
  * (~12 МБ .so) тоже не входят в APK: их скачивает переключатель «Нейросетевые подсказки» (NeuralLM.kt).
  * Модель — общий набор "ai-model", движок — отдельный набор под каждую архитектуру ("ai-engine-<abi>").
  */
 val aiModelFiles = listOf("ml/rubert_tiny2_mlm_int8.onnx", "ml/rubert_tiny2_vocab.txt")
 /** Сингальская нейросеть sinhala-bert-small (~21 МБ, tools/ml/export_sinhala_bert.py) — набор "ai-model-si". */
 val aiModelSiFiles = listOf("ml/sinhala_bert_small_int8.onnx", "ml/sinhala_bert_small_vocab.txt")
+/**
+ * Сеть свайпа для раскладок без латиницы (русская и другие кириллические, ~3,8 МБ) — набор "swipe-net".
+ * Сеть для латиницы (ml/swipe-latin.bin) остаётся в APK.
+ */
+val swipeNetFiles = listOf("ml/swipe-model.bin")
 val onnxRuntimeVersion = "1.20.0"
 val aiAbis = listOf("arm64-v8a", "armeabi-v7a")
 val ortLibs = listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")
 /** id набора → пути в assets (папки или файлы). Пути ml/lib/… берутся из AAR ONNX Runtime (задача ortNativeLibs). */
 val packSpecs: Map<String, List<String>> =
     emojiPackStyles.associate { "emoji-$it" to listOf("emoji/$it") } + mapOf("dict-ru" to packFiles) +
-        mapOf("ai-model" to aiModelFiles, "ai-model-si" to aiModelSiFiles) +
+        mapOf("ai-model" to aiModelFiles, "ai-model-si" to aiModelSiFiles, "swipe-net" to swipeNetFiles) +
         aiAbis.associate { abi -> "ai-engine-$abi" to ortLibs.map { "ml/lib/$abi/$it" } }
 
 
+val isPlayBuild = providers.gradleProperty("playStore").orNull?.toBoolean() == true
+
 android {
     namespace = "com.expressive.keyboard"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "28.2.13676358"
     externalNativeBuild {
         ndkBuild {
@@ -52,9 +59,10 @@ android {
     defaultConfig {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 64
-        versionName = "11.17.0"
+        targetSdk = 36
+        buildConfigField("boolean", "IS_PLAY_BUILD", isPlayBuild.toString())
+        versionCode = 65
+        versionName = "11.18.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -73,6 +81,21 @@ android {
         }
         buildConfigField("String", "KLIPY_API_KEY", "\"${local.getProperty("KLIPY_API_KEY", "").trim()}\"")
         buildConfigField("String", "GIPHY_API_KEY", "\"${local.getProperty("GIPHY_API_KEY", "").trim()}\"")
+
+        // Общий секрет клиента Expressive Cloud из local.properties (не попадает в git, в APK хранится в XOR-маске)
+        val cloudSecretRaw = (local.getProperty("EXPRESSIVE_CLOUD_SECRET")
+            ?: System.getenv("EXPRESSIVE_CLOUD_SECRET")
+            ?: "").trim()
+        val cloudAuthBlob = if (cloudSecretRaw.isEmpty()) "" else {
+            val mask = MessageDigest.getInstance("SHA-256")
+                .digest("expressive.cloud.mask.v1:com.expressive.keyboard".toByteArray(Charsets.UTF_8))
+            cloudSecretRaw.toByteArray(Charsets.UTF_8).mapIndexed { idx, b ->
+                "%02x".format((b.toInt() xor mask[idx % mask.size].toInt()) and 0xFF)
+            }.joinToString("")
+        }
+        buildConfigField("String", "CLOUD_AUTH_BLOB", "\"$cloudAuthBlob\"")
+        // константа: без секрета R8 выбрасывает экраны облака из APK
+        buildConfigField("boolean", "CLOUD_ENABLED", cloudAuthBlob.isNotEmpty().toString())
     }
 
     // своя подпись релиза — если в local.properties (он не попадает в git) указан keystore:
@@ -117,6 +140,13 @@ android {
         }
     }
 
+    if (isPlayBuild) {
+        sourceSets {
+            getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+            getByName("debug").manifest.srcFile("src/play/AndroidManifest.xml")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -149,7 +179,7 @@ android {
         // скачиваемые наборы (стили эмодзи, большой русский словарь) в APK не входят — см. packAssets
         ignoreAssetsPatterns += packDirs.map { "!" + it.substringAfterLast('/') }
         ignoreAssetsPatterns += packFiles.map { "!" + it.substringAfterLast('/') }
-        ignoreAssetsPatterns += (aiModelFiles + aiModelSiFiles).map { "!" + it.substringAfterLast('/') }
+        ignoreAssetsPatterns += (aiModelFiles + aiModelSiFiles + swipeNetFiles).map { "!" + it.substringAfterLast('/') }
         // .xz уже сжат: в APK хранится как есть, без лишнего deflate и с быстрым чтением
         noCompress += "xz"
         // модели нейросетей читаются напрямую из APK, без распаковки
@@ -388,6 +418,19 @@ abstract class RotationSignApk : DefaultTask() {
     }
 }
 
+// Проверка наличия старого ключа ротации. Раньше она бросала исключение прямо на этапе конфигурации,
+// и без local.properties падали assembleDebug, testDebugUnitTest и синхронизация Gradle. Теперь это
+// отдельная задача, которая запускается только при сборке релиза (и дружит с configuration cache).
+abstract class VerifyRotationSigningKey : DefaultTask() {
+    @TaskAction
+    fun verify() {
+        throw GradleException(
+            "Нет старого ключа для ротации подписи: укажите ROTATION_OLD_STORE_FILE в local.properties. " +
+                "Без него обновление не встанет у тех, кто поставил 11.2.0."
+        )
+    }
+}
+
 run {
     val lp = Properties().apply {
         val f = rootProject.file("local.properties")
@@ -398,10 +441,9 @@ run {
     val relStore = lp.getProperty("RELEASE_STORE_FILE")?.let { rootProject.file(it) }?.takeIf { it.exists() }
     val isCi = System.getenv("CI") == "true"
     if (lineageFile.exists() && oldStore == null && !isCi) {
-        throw GradleException(
-            "Нет старого ключа для ротации подписи: укажите ROTATION_OLD_STORE_FILE в local.properties. " +
-                "Без него обновление не встанет у тех, кто поставил 11.2.0."
-        )
+        // релиз без старого ключа по-прежнему запрещён, но узнаём об этом при сборке релиза, а не при конфигурации
+        val verifyKey = tasks.register<VerifyRotationSigningKey>("verifyRotationSigningKey")
+        tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(verifyKey) }
     }
     if (lineageFile.exists() && oldStore != null) {
         val rotate = tasks.register<RotationSignApk>("rotationSignRelease") {
@@ -430,6 +472,20 @@ run {
     }
 }
 
+// Проверяем конечный APK после упаковки и ротации подписи. Мегабайты десятичные.
+val releaseOutput = layout.buildDirectory.dir("outputs/apk/release")
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    val directory = releaseOutput
+    doLast {
+        val apks = directory.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty()
+        check(apks.isNotEmpty()) { "Release APK не найден" }
+        for (apk in apks) {
+            logger.lifecycle("Release APK " + apk.name + " (" + apk.length() + " bytes)")
+            check(apk.length() <= 30_000_000L) { "Размер APK превышает 30 МБ: большие файлы — в скачиваемые наборы (packAssets)" }
+        }
+    }
+}
+
 // Strong skipping (меньше лишних перекомпозиций: лямбды и нестабильные параметры тоже пропускаются, если не
 // изменились) включён в компиляторе Compose по умолчанию с Kotlin 2.0.20 — отдельная настройка не нужна
 
@@ -451,6 +507,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3:1.5.0-alpha13")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.google.android.material:material:1.12.0")
 
     // пароли и логины из Google Паролей (и других служб автозаполнения) в строке подсказок, как в Gboard
     implementation("androidx.autofill:autofill:1.1.0")

@@ -21,7 +21,7 @@ Requires Android 8.0 or newer.
 The upstream keyboard is aimed at Russian and English speakers. It had a basic Sinhala (Wijesekara) layout,
 but no Sinhala dictionary, no way to type Sinhala from a Latin keyboard, and its APK had grown to about 100 MB
 because of a bundled AI model. This fork fixes those for Sinhala users and keeps merging upstream updates
-(current fork version: 11.15.0).
+(current fork version: 11.18.0).
 
 | | Upstream | This fork |
 |---|---|---|
@@ -157,7 +157,8 @@ so glide typing works offline from the start.
 
 ## Everything else from upstream
 
-All upstream features are still here:
+Upstream features are still here, except those that need the upstream author's private server (Expressive Cloud:
+free AI relay, cloud Whisper, Kumo assistant, supporter page and cloud backup). They are switched off in this build:
 
 - **Typing:** word suggestions, autocorrect, glide (swipe) typing
 - **Languages:** 90+ layouts; Chinese (Pinyin) and Japanese (Romaji → Kana) input; Indic scripts (InScript)

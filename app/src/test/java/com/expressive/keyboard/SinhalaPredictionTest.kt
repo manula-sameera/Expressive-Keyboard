@@ -105,7 +105,7 @@ class SinhalaPredictionTest {
 
     @Test
     fun builtInNextWords() {
-        val bi = BigramModel(File("src/main/assets/dict/si_bi.txt").readLines())
+        val bi = requireNotNull(testModel("si"))
         WordPredictorEngine.installDictionary(si, words, bigrams = bi)
         WordPredictorEngine.clearUserData()
         // пары из Википедии (Leipzig): после «ශ්‍රී» — «ලංකාවේ», после «ප්‍රශ්නය» — продолжения есть

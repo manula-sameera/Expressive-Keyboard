@@ -1,6 +1,8 @@
 package com.expressive.keyboard
 
+import androidx.compose.ui.geometry.Offset
 import java.text.Normalizer
+import kotlin.math.max
 
 /** A word for swipe typing. [keys] is the path of letter keys, which differs from the word when the layout needs several
  * keys per letter (Wijesekara) or spells the word in another script (Singlish). */
@@ -171,4 +173,60 @@ object SinhalaGlide {
         if (open) sb.append('a')
         return sb.toString()
     }
+
+    // ---------------------------------------------------------------- decoding
+
+    /**
+     * The decoders match a stroke against key paths, one entry per path. [words] gives back the words of a path:
+     * මල and මළ are both "mala", and ගෙදර is both "gedara" and "gedhara".
+     */
+    class Lexicon(val words: List<GlideWord>) {
+        internal val byPath: Map<String, List<GlideWord>> =
+            words.groupByTo(LinkedHashMap(words.size * 2)) { path(it.keys) }.onEach { (_, l) -> l.sortBy { it.prior } }
+        internal val paths: List<Pair<String, Float>> = byPath.map { (k, l) -> k to l[0].prior }
+    }
+
+    /** The decoders skip vowel signs as decoration, but on Wijesekara they are keys: they pass as private-use letters. */
+    private fun pathKey(c: Char) = if (isSinhalaSign(c)) '\uE000' + (c - '\u0D80') else c
+    private fun path(keys: String) = if (keys.none(::isSinhalaSign)) keys else String(CharArray(keys.length) { pathKey(keys[it]) })
+
+    /** Words for a stroke, best first. [keys] are the centres of the keys as they are labelled now. */
+    fun decode(
+        lang: KeyboardLanguage,
+        stroke: List<Offset>,
+        timesMs: List<Double>?,
+        keys: Map<Char, Offset>,
+        keyWidth: Float,
+        lexicon: Lexicon,
+        limit: Int = 3,
+        context: ((String) -> Float)? = null
+    ): List<String> {
+        if (lexicon.words.isEmpty() || keys.isEmpty()) return emptyList()
+        // Wijesekara under Shift shows other letters on the same keys; words are matched by the unshifted ones
+        val keyOf = if (lang.isWijesekara) keyOf(lang) else emptyMap()
+        val centres = keys.entries.associate { (c, o) -> pathKey(keyOf[c] ?: c) to o }
+        val pathContext: ((String) -> Float)? = context?.let { ctx ->
+            { p -> lexicon.byPath[p]?.maxOf { ctx(it.word) } ?: 0f }
+        }
+        // The network was trained on QWERTY-like layouts: on Wijesekara it loses to geometry.
+        val found: List<Pair<String, Float>> = if (lang.isWijesekara) {
+            GlideDecoder.decodeScored(stroke, centres, keyWidth, lexicon.paths, limit = limit * 4, context = pathContext).first
+        } else {
+            HybridSwipeDecoder.decode(stroke, timesMs, centres, keyWidth, lexicon.paths, lang.id, limit * 4, pathContext)
+                .mapIndexed { i, p -> p to i * RANK_STEP }
+        }
+        val scores = LinkedHashMap<String, Float>()
+        for ((p, cost) in found) {
+            val same = lexicon.byPath[p] ?: continue
+            val best = pathContext?.invoke(p) ?: 0f
+            for (w in same) {
+                val c = cost + GlideDecoder.P.lm * (w.prior - same[0].prior) + (if (context != null) best - context(w.word) else 0f)
+                scores.merge(w.word, c, ::minOf)
+            }
+        }
+        return scores.entries.sortedBy { it.value }.take(max(limit, 0)).map { it.key }
+    }
+
+    /** How much worse the next path of the hybrid decoder is, in the units of the word frequency penalty. */
+    private const val RANK_STEP = 0.7f
 }

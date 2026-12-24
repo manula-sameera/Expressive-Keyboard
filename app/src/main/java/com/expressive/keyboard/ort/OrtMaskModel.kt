@@ -13,9 +13,12 @@ import java.nio.LongBuffer
 class OrtMaskModel(modelPath: String) : MaskModel {
     private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession = env.createSession(modelPath, OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(2)
+        setIntraOpNumThreads(1)
         setInterOpNumThreads(1)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+        // без жадной арены ONNX: она раздувала память процесса до 200+ МБ, и система убивала клавиатуру
+        setCPUArenaAllocator(false)
+        setMemoryPatternOptimization(false)
     })
 
     override fun logits(ids: LongArray, maskPos: Int): FloatArray? =

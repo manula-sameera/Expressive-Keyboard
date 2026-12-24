@@ -1,5 +1,6 @@
 package com.expressive.keyboard
 
+import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +15,7 @@ import kotlin.math.max
 
 /**
  * Локальные нейросетевые языковые модели, полностью офлайн. У каждого языка — своя модель и свой набор:
- *  - ruBERT-tiny2 INT8 (~54 МБ, набор ai-model) — русский и английский;
+ *  - ruBERT-tiny2 INT8 (~29 МБ, набор ai-model) — русский и английский;
  *  - sinhala-bert-small INT8 (~21 МБ, набор ai-model-si) — сингальский (Wijesekara и Singlish).
  *
  * Архитектура «Mask-Only MLM»: один проход по контексту `[CLS] ... [MASK] [SEP]`
@@ -112,6 +113,19 @@ object NeuralLM {
     /** Выключить нейросеть и освободить память (переключатель выключен или наборы удалены). */
     fun unload() = slots.values.forEach { it.unload() }
 
+    /** Сбросить кэш контекстов; aggressive (мало памяти или клавиатура в фоне) — выгрузить и сами модели. */
+    fun trimMemory(aggressive: Boolean = false) = slots.values.forEach {
+        it.clearCache()
+        // закрытие ждёт идущий прогон модели — не в главном потоке
+        if (aggressive && it.ready) scope.launch { it.unload() }
+    }
+
+    /** Системе уже не хватает памяти — модель не загружаем, попробуем при следующем показе клавиатуры. */
+    private fun lowMemory(context: Context): Boolean = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.lowMemory
+    }.getOrDefault(false)
+
     /** 11.6.0 копировал модель из APK в files/ml (54 МБ) — эта копия больше не нужна. */
     private fun cleanupLegacy(app: Context) {
         if (legacyChecked) return
@@ -148,8 +162,8 @@ object NeuralLM {
         slotFor(lang)?.scoreCandidates(contextText, candidates).orEmpty()
 
     /** Быстрая оценка одного слова по кэшированному контексту (для контекст-коллбека свайпа/Т9). */
-    fun contextScorer(contextText: String, lang: KeyboardLanguage): ((String) -> Float)? =
-        if (contextText.isBlank()) null else slotFor(lang)?.contextScorer(contextText, compute = true)
+    fun contextScorer(contextText: String, lang: KeyboardLanguage, cachedOnly: Boolean = false): ((String) -> Float)? =
+        if (contextText.isBlank()) null else slotFor(lang)?.contextScorer(contextText, compute = !cachedOnly)
 
     /** То же, но только из кэша: без прогона нейросети (для главного потока). */
     fun cachedContextScorer(contextText: String, lang: KeyboardLanguage): ((String) -> Float)? =
@@ -181,13 +195,13 @@ object NeuralLM {
 
         // LRU-кэш логитов по нормализованному контексту: пока пользователь печатает текущее слово,
         // контекст слева не меняется → 0 повторных прогонов нейросети!
-        private inner class CachedMask(val logits: FloatArray, val maxLogit: Float, val logZ: Float)
+        private inner class CachedMask(val logits: FloatArray, val logZ: Float)
         private val logitCache = object : LinkedHashMap<String, CachedMask>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedMask>?): Boolean = size > 16
         }
 
         fun load(app: Context) {
-            if (ready || !loading.compareAndSet(false, true)) return
+            if (ready || lowMemory(app) || !loading.compareAndSet(false, true)) return
             scope.launch {
                 // Даём первому кадру клавиатуры открыться мгновенно, а затем поднимаем модель в фоне
                 kotlinx.coroutines.delay(900L)
@@ -202,6 +216,8 @@ object NeuralLM {
                 }
             }
         }
+
+        fun clearCache() = synchronized(logitCache) { logitCache.clear() }
 
         fun unload() {
             if (!ready) return
@@ -331,7 +347,15 @@ object NeuralLM {
             if (norm.isEmpty()) return null
             synchronized(logitCache) { logitCache[norm] }?.let { return it }
             if (!compute) return null
+            // Запрос после пробела и запрос первой буквы часто перекрываются: под замком проверяем кэш ещё раз,
+            // чтобы не прогонять модель дважды по одному контексту.
+            return synchronized(inferLock) {
+                synchronized(logitCache) { logitCache[norm] } ?: infer(norm)?.also { r -> synchronized(logitCache) { logitCache[norm] = r } }
+            }
+        }
 
+        /** Прогон модели; вызывается под [inferLock]. */
+        private fun infer(norm: String): CachedMask? {
             val m = model ?: return null
             val ctxIds = tokenize(norm)
             if (ctxIds.isEmpty()) return null
@@ -346,9 +370,7 @@ object NeuralLM {
             if (spec.dotAfterMask) ids[maskPos + 1] = dotId.toLong()
             ids[seqLen - 1] = sepId.toLong()
 
-            val logits: FloatArray = synchronized(inferLock) {
-                if (model !== m) null else runCatching { m.logits(ids, maskPos) }.getOrNull()
-            } ?: return null
+            val logits = runCatching { m.logits(ids, maskPos) }.getOrNull() ?: return null
 
             // Считаем log-partition только по максимуму и топ-полосе для быстрой оценки log-вероятности
             var maxL = Float.NEGATIVE_INFINITY
@@ -359,9 +381,7 @@ object NeuralLM {
                 if (d > -14f) sumExp += exp(d.toDouble())
             }
             val logZ = maxL + ln(sumExp.coerceAtLeast(1e-9)).toFloat()
-            val cached = CachedMask(logits, maxL, logZ)
-            synchronized(logitCache) { logitCache[norm] = cached }
-            return cached
+            return CachedMask(logits, logZ)
         }
 
         private fun pool(lang: KeyboardLanguage): IntArray = when {
