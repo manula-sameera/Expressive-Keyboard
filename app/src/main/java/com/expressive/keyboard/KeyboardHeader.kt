@@ -148,7 +148,7 @@ import kotlin.math.sqrt
 // ============================================================================
 
 /** Что сейчас в строке над клавиатурой. */
-internal enum class HeaderMode { TOOLS, CANDIDATES, INLINE, OFFER, CALCULATION, SUGGESTIONS }
+internal enum class HeaderMode { TOOLS, CANDIDATES, SMS_CODE, INLINE, OFFER, CALCULATION, SUGGESTIONS }
 
 internal fun shouldShowHeaderBar(state: KeyboardState, settings: KeyboardSettings, hasToolbarItems: Boolean): Boolean {
     val panel = state.panel
@@ -161,7 +161,8 @@ internal fun shouldShowHeaderBar(state: KeyboardState, settings: KeyboardSetting
         (state.clipOfferSecret || (settings.clipboardHistory && !state.passwordField))
     val hasCalc = settings.inlineCalculator && state.calculation != null
     val hasSuggestions = settings.showSuggestions && state.suggestions.any { !it.isEmpty }
-    return hasCandidates || hasInline || hasClipOffer || hasCalc || hasSuggestions
+    val hasSmsCode = settings.smsCodeHint && state.smsCodeReady && state.codeField
+    return hasCandidates || hasSmsCode || hasInline || hasClipOffer || hasCalc || hasSuggestions
 }
 
 @Composable
@@ -177,9 +178,12 @@ internal fun HeaderBar(
     val hasToolbarItems = Toolbar.hasVisibleItems(settings)
     val candidates = state.candidates
     val showCandidates = candidates.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen
+    // код из SMS живёт пять минут и нужен прямо сейчас — он важнее всего, кроме иероглифов
+    val smsCode = settings.smsCodeHint && state.smsCodeReady && state.codeField &&
+        panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates
     // пароли и логины от службы автозаполнения — пока ничего не набрано; потом уступают подсказкам слов
     val inline = state.inlineSuggestions.takeIf {
-        it.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates &&
+        it.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates && !smsCode &&
             state.suggestions.none { c -> !c.isEmpty && !c.isUndo && c.isKeepExact && c.isPrimary }
     }
     val visibleOffer = state.clipOffer.takeIf {
@@ -193,7 +197,7 @@ internal fun HeaderBar(
     val offer = visibleOffer.takeIf {
         !compactOffer &&
         (settings.clipboardOfferPosition == "SUGGESTIONS" || state.clipOfferSecret || it?.let(ClipImages::isImage) == true) &&
-            inline == null && !state.toolbarOpen && !showCandidates && !showCalculation
+            inline == null && !smsCode && !state.toolbarOpen && !showCandidates && !showCalculation
     }
     if (visibleOffer != null && offer == null && !compactOffer && settings.clipboardOfferPosition != "SUGGESTIONS") {
         ClipOfferStrip(visibleOffer, actions, palette, font, secret = state.clipOfferSecret)
@@ -201,7 +205,7 @@ internal fun HeaderBar(
     // пустое поле — меню функций вместо подсказок (только если есть видимые кнопки на панели)
     // в переводчике — подсказки для набираемого там слова
     val translating = panel == ActivePanel.TRANSLATE && settings.showSuggestions
-    val tools = hasToolbarItems && !showCandidates && offer == null && inline == null &&
+    val tools = hasToolbarItems && !showCandidates && !smsCode && offer == null && inline == null &&
         (state.toolbarOpen || (!translating && (panel != ActivePanel.KEYBOARD || !settings.showSuggestions || (state.fieldEmpty && !state.toolsDismissed && !settings.pinnedTools))))
     val headerH = (if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp).dp
     val button = (headerH - 6.dp).coerceAtLeast(32.dp)
@@ -228,7 +232,7 @@ internal fun HeaderBar(
         }
     }
     // «подсказкам вся ширина»: пока в строке есть слова, кнопки меню и микрофона уходят
-    val wordsShown = panel == ActivePanel.KEYBOARD && !tools && !showCandidates && inline == null && offer == null &&
+    val wordsShown = panel == ActivePanel.KEYBOARD && !tools && !showCandidates && !smsCode && inline == null && offer == null &&
         state.suggestions.any { !it.isEmpty }
     val sideHidden = settings.suggestionsFullWidth && wordsShown
     val showLeftButton = (panel != ActivePanel.KEYBOARD || (settings.toolsButton && hasToolbarItems)) && !sideHidden
@@ -292,6 +296,7 @@ internal fun HeaderBar(
             contentAlignment = Alignment.Center
         ) {
             val mode = when {
+                smsCode -> HeaderMode.SMS_CODE
                 showCalculation -> HeaderMode.CALCULATION
                 tools -> HeaderMode.TOOLS
                 showCandidates -> HeaderMode.CANDIDATES
@@ -305,6 +310,7 @@ internal fun HeaderBar(
                 when (m) {
                     HeaderMode.TOOLS -> ToolbarPill(state, actions, settings, palette)
                     HeaderMode.CANDIDATES -> CandidateStrip(candidates, actions, palette, font)
+                    HeaderMode.SMS_CODE -> SmsCodeStrip(actions, palette, font)
                     HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it) }
                     HeaderMode.OFFER -> offer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
                     HeaderMode.CALCULATION -> state.calculation?.let {
@@ -735,6 +741,33 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
         Spacer(Modifier.width(6.dp))
         Box(
             Modifier.size(34.dp).clip(CircleShape).clickable { actions.dismissClipOffer() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Close, tr("Скрыть"), tint = palette.onFunc.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+    }
+}
+
+/** Пришло SMS с кодом: нажатие открывает окно согласия Google и вставляет код, ✕ убирает. */
+@Composable
+internal fun SmsCodeStrip(actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp)).background(palette.accentSoft)
+                .clickable { actions.pasteSmsCode() }.padding(start = 6.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Pin, null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+            }
+            Text(
+                tr("Вставить код из SMS"),
+                color = palette.onAccentSoft, fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).clickable { actions.dismissSmsCode() },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Rounded.Close, tr("Скрыть"), tint = palette.onFunc.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
     }

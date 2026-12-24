@@ -649,6 +649,11 @@ class ComposeKeyboardService : InputMethodService(),
             delay(150)
             commitPendingVoice()
         }
+        // то же после окна согласия на код из SMS
+        if (SmsCodeBridge.hasPending) serviceScope.launch {
+            delay(150)
+            commitPendingSmsCode()
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -680,6 +685,44 @@ class ComposeKeyboardService : InputMethodService(),
             }
         }
         ClipStore.scanScreenshots(this, settings, ::onScreenshot)
+    }
+
+    // ------------------------------------------------------------------ код из SMS
+
+    private val smsCodes by lazy { SmsCodeListener(this) { ready ->
+        // служба автозаполнения успела предложить код раньше — второй кнопки не нужно
+        kb.smsCodeReady = ready && !(kb.inlineSuggestions.isNotEmpty() && SystemClock.elapsedRealtime() - inlineAt < SAME_CODE_MS)
+    } }
+    /** Когда служба автозаполнения последний раз прислала свои подсказки (elapsedRealtime). */
+    private var inlineAt = 0L
+
+    private fun watchSmsCode(info: EditorInfo?) {
+        val type = info?.inputType ?: 0
+        val hint = info?.hintText?.toString()
+        kb.codeField = SmsCodes.acceptsCode(type, hint)
+        if (settings.smsCodeHint && settings.showHeader && SmsCodes.shouldListen(type, hint)) smsCodes.listen()
+    }
+
+    override fun pasteSmsCode() {
+        HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
+        val ask = smsCodes.takeConsent() ?: return
+        SmsCodeBridge.launch(this, ask, currentInputEditorInfo?.packageName.orEmpty())
+    }
+
+    override fun dismissSmsCode() {
+        HapticsEngine.tick(this, inputView, settings)
+        smsCodes.clear()
+        watchSmsCode(currentInputEditorInfo)
+    }
+
+    /** Код вставляется только в то приложение, где нажали кнопку, и только в поле, похожее на поле для кода. */
+    private fun commitPendingSmsCode() {
+        val info = currentInputEditorInfo ?: return
+        if (!SmsCodes.acceptsCode(info.inputType, info.hintText?.toString())) return
+        val ic = currentInputConnection ?: return
+        val code = SmsCodeBridge.take(info.packageName.orEmpty()) ?: return
+        val typed = runCatching { ic.getTextBeforeCursor(code.length, 0) }.getOrNull()?.toString().orEmpty()
+        commitEditorText(SmsCodes.remainder(code, typed))
     }
 
     // ------------------------------------------------------------------ автозаполнение (Android 11+)
@@ -745,6 +788,12 @@ class ComposeKeyboardService : InputMethodService(),
                 // закреплённые подсказки (значок службы автозаполнения) — в конец, как у Gboard
                 kb.inlineSuggestions = list.indices.filter { views[it] != null }
                     .sortedBy { if (list[it].info.isPinned) 1 else 0 }.map { views[it]!! }
+                // подсказка пришла вместе с SMS — это тот же код от службы автозаполнения, и он вставляется
+                // одним нажатием: своя кнопка с окном согласия не нужна
+                if (list.any { !it.info.isPinned }) {
+                    inlineAt = SystemClock.elapsedRealtime()
+                    if (kb.smsCodeReady && inlineAt - smsCodes.receivedAt < SAME_CODE_MS) smsCodes.clear()
+                }
             }
         }
         val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -875,6 +924,7 @@ class ComposeKeyboardService : InputMethodService(),
         ClipStore.stop(this)
         runCatching { unregisterReceiver(powerReceiver) }
         predictionJob?.cancel()
+        smsCodes.release()
         voice.release()
         WordPredictorEngine.flush()
         serviceScope.cancel()
@@ -1073,6 +1123,7 @@ class ComposeKeyboardService : InputMethodService(),
         kb.passwordField = flags.isPassword
         // в поле пароля и в инкогнито моды не видят ни набираемого текста, ни буфера
         ScriptHost.privateMode = flags.isPassword || settings.incognito
+        watchSmsCode(info)
         val inputType0 = info?.inputType ?: 0
         val cls0 = inputType0 and InputType.TYPE_MASK_CLASS
         val var0 = inputType0 and InputType.TYPE_MASK_VARIATION

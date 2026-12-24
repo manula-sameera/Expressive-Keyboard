@@ -53,8 +53,8 @@ android {
         applicationId = "com.expressive.keyboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 60
-        versionName = "11.13.0"
+        versionCode = 64
+        versionName = "11.17.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -454,6 +454,9 @@ dependencies {
 
     // пароли и логины из Google Паролей (и других служб автозаполнения) в строке подсказок, как в Gboard
     implementation("androidx.autofill:autofill:1.1.0")
+
+    // код из SMS без разрешения на чтение SMS: Google показывает одно сообщение и спрашивает согласие (SmsCode.kt)
+    implementation("com.google.android.gms:play-services-auth-api-phone:18.2.0")
 
     // исправление текста Gemini Nano прямо на телефоне (через AICore, без ключа и интернета)
     implementation("com.google.mlkit:genai-proofreading:1.0.0-beta1")

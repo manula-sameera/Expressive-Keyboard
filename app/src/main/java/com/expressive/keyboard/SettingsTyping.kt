@@ -259,6 +259,12 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
                 "тогда служба автозаполнения покажет своё меню у поля.", settings.autofillInline
         ) { KeyboardPrefs.edit(context) { putBoolean("autofill_inline", it) } }
     }
+    if (part == SettingsPage.TYPING) SettingsSection("Коды из SMS") {
+        ToggleItem(Icons.Rounded.Pin, "Предлагать код из SMS",
+            "Пришёл код — над клавишами появится кнопка. Google покажет сообщение и спросит разрешение; " +
+                "доступа к SMS у клавиатуры нет. Нужны сервисы Google Play.", settings.smsCodeHint
+        ) { KeyboardPrefs.edit(context) { putBoolean("sms_code_hint", it) } }
+    }
     if (part == SettingsPage.GESTURES) SettingsSection("Удобства") {
         ToggleItem(Icons.Rounded.DataArray, "Парные скобки", "( [ { « сразу закрываются, курсор встаёт внутрь", settings.autoPair) {
             KeyboardPrefs.edit(context) { putBoolean("auto_pair", it) }

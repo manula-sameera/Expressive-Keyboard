@@ -82,6 +82,14 @@
             android:noHistory="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- окно Google «Разрешить прочитать это сообщение?» для кода из SMS -->
+        <activity
+            android:name=".SmsCodeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".ComposeKeyboardService"
             android:exported="true"

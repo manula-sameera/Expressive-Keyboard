@@ -178,6 +178,10 @@ class KeyboardState {
     var emojiQuery by mutableStateOf("")
     /** Подсказки автозаполнения (пароли, логины из Google Паролей и т. п.) — готовые View от системы. */
     var inlineSuggestions by mutableStateOf<List<View>>(emptyList())
+    /** Пришло SMS с кодом: предлагаем вставить (сам код клавиатура узнаёт только после согласия в окне Google). */
+    var smsCodeReady by mutableStateOf(false)
+    /** Поле похоже на поле для кода (цифры или подсказка «код»). */
+    var codeField by mutableStateOf(false)
     /** Идёт исправление текста — кнопка на панели крутится, по клавиатуре бежит сияние. */
     var aiBusy by mutableStateOf(false)
     /** Текст только что исправлен — короткая вспышка. Число растёт с каждым исправлением. */
@@ -271,6 +275,8 @@ interface KeyboardActions {
     /** Вставить часть предложенной записи: код, ссылку, почту или телефон из длинного текста. */
     fun pasteClipPart(text: String) {}
     fun dismissClipOffer() {}
+    fun pasteSmsCode() {}
+    fun dismissSmsCode() {}
     /** Удержание кнопки языка, если в настройках выбрано не «список языков». */
     fun globeHold() {}
     /** Следующий включённый язык: кнопка «смена языка» справа вверху. */
@@ -356,6 +362,8 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun removeSecretClip() = guard { a.removeSecretClip() }
     override fun pasteClipPart(text: String) = guard { a.pasteClipPart(text) }
     override fun dismissClipOffer() = guard { a.dismissClipOffer() }
+    override fun pasteSmsCode() = guard { a.pasteSmsCode() }
+    override fun dismissSmsCode() = guard { a.dismissSmsCode() }
     override fun globeHold() = guard { a.globeHold() }
     override fun switchLanguage() = guard { a.switchLanguage() }
     override fun editKey(id: String) = guard { a.editKey(id) }
@@ -603,6 +611,8 @@ class VoiceInput(
 
 /** Сколько живёт предложение вставить только что скопированное (или только что сделанный скриншот). */
 internal const val CLIP_OFFER_MS = 5 * 60_000L
+/** Подсказка автозаполнения и SMS пришли с такой разницей или меньше — это один и тот же код. */
+internal const val SAME_CODE_MS = 4_000L
 /** Сколько скрытая запись (IS_SENSITIVE) остаётся в панели буфера. */
 internal const val SECRET_CLIP_MS = 60 * 60_000L
 /** Сколько минимум показывается анимация улучшения текста. */
