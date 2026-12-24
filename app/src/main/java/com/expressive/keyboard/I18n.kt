@@ -1388,6 +1388,13 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     // встроенные плагины и моды: имена, описания, действия, панели и настройки
     "Калькулятор" to "Calculator",
     "Автозаполнение" to "Autofill",
+    "Ищу записи для этого поля…" to "Looking for entries for this field…",
+    "Служба автозаполнения не выбрана" to "No autofill service is chosen",
+    "Автозаполнение в клавиатуре выключено" to "Autofill in keyboard is off",
+    "Нет записей для этого поля. Нажмите на поле логина, пароля, карты или адреса." to "No entries for this field. Tap a login, password, card or address field.",
+    "Выбрать службу" to "Choose service",
+    "Спросить ещё раз" to "Ask again",
+    "Все записи" to "All entries",
     "Автозаполнение в клавиатуре" to "Autofill in keyboard",
     "Пароли, логины и карты из Google и других менеджеров — чипами над клавиатурой. Выключите, если чипы не появляются: тогда служба автозаполнения покажет своё меню у поля." to "Passwords, logins and cards from Google and other managers as chips above the keys. Turn off if chips don't appear: the autofill service will then show its own menu by the field.",
     "Заметки" to "Notes",

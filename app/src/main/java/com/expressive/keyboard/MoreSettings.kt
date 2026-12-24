@@ -515,6 +515,7 @@ internal fun DefaultSlotIcon(slot: String, tint: Color, size: Dp) {
         "translate" -> Icons.Rounded.Translate
         "gif" -> Icons.Rounded.GifBox
         "clipboard" -> Icons.Rounded.ContentPaste
+        "autofill" -> Icons.Rounded.Key
         "undo" -> Icons.AutoMirrored.Rounded.Undo
         "redo" -> Icons.AutoMirrored.Rounded.Redo
         "emoji" -> Icons.Rounded.EmojiEmotions

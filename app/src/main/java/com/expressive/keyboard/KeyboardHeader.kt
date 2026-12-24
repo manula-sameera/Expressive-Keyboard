@@ -544,7 +544,7 @@ internal fun InlineSuggestionStrip(views: List<android.view.View>) {
  * передаёт свой clipBounds этой поверхности, поэтому после каждой прокрутки сами обрезаем каждый чип
  * по видимой части строки, а целиком скрытые прячем.
  */
-private class InlineChipScroller(context: android.content.Context) : android.widget.HorizontalScrollView(context) {
+internal class InlineChipScroller(context: android.content.Context) : android.widget.HorizontalScrollView(context) {
     private val row = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -563,9 +563,14 @@ private class InlineChipScroller(context: android.content.Context) : android.wid
         row.removeAllViews()
         views.forEachIndexed { i, v ->
             (v.parent as? android.view.ViewGroup)?.removeView(v)
+            // размер чипа система записала в его layoutParams; сам он себя не измеряет, и с WRAP_CONTENT
+            // внутри прокрутки получал ширину 0 — чипы были невидимы
+            val size = v.layoutParams
             row.addView(
                 v,
-                android.widget.LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                android.widget.LinearLayout.LayoutParams(
+                    size?.width ?: LayoutParams.WRAP_CONTENT, size?.height ?: LayoutParams.WRAP_CONTENT
+                ).apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     if (i > 0) marginStart = gap
                 }
@@ -838,6 +843,7 @@ object Toolbar {
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
+        if (AutofillProviders.supported) add(ToolDef("autofill", tr("Автозаполнение"), "autofill", Icons.Rounded.Key, null))
         add(ToolDef("undo", tr("Отменить"), "undo", Icons.AutoMirrored.Rounded.Undo, null))
         add(ToolDef("redo", tr("Повторить действие"), "redo", Icons.AutoMirrored.Rounded.Redo, null))
         add(ToolDef("emoji", tr("Эмодзи"), "emoji", Icons.Rounded.EmojiEmotions, null))
@@ -920,6 +926,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                 if (settings.clipboardQuickPaste && state.panel != ActivePanel.CLIPBOARD) actions.quickPasteClipboard()
                 else actions.togglePanel(ActivePanel.CLIPBOARD)
             }
+            id == "autofill" -> actions.togglePanel(ActivePanel.AUTOFILL)
             id == "undo" -> actions.editKey("undo")
             id == "redo" -> actions.editKey("redo")
             id == "emoji" -> actions.togglePanel(ActivePanel.EMOJI)
@@ -1038,6 +1045,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                     "ai_fix" -> state.aiBusy || state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
+                    "autofill" -> state.panel == ActivePanel.AUTOFILL
                     "emoji" -> state.panel == ActivePanel.EMOJI || state.panel == ActivePanel.EMOJI_SEARCH
                     "one_handed" -> settings.oneHanded != "OFF"
                     "floating" -> settings.floating

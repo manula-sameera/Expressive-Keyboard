@@ -27,6 +27,10 @@
         <intent>
             <action android:name="android.service.textservice.SpellCheckerService" />
         </intent>
+        <!-- название и экран выбранной службы автозаполнения в панели автозаполнения -->
+        <intent>
+            <action android:name="android.service.autofill.AutofillService" />
+        </intent>
     </queries>
 
     <application

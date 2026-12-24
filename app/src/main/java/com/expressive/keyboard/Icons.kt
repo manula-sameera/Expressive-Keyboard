@@ -80,6 +80,7 @@ object IconStore {
         add(IconSlot("translate", "Переводчик", top))
         add(IconSlot("gif", "GIF", top))
         add(IconSlot("clipboard", "Буфер обмена", top))
+        add(IconSlot("autofill", "Автозаполнение", top))
         add(IconSlot("emoji", "Эмодзи (панель)", top))
         add(IconSlot("one_handed", "Одна рука", top))
         add(IconSlot("incognito", "Инкогнито", top))
