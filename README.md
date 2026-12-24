@@ -152,7 +152,8 @@ Samsung-like and Nothing-like designs. Pick them in **Settings → Themes**.
 **Why:** a keyboard should be a quick download on mobile data.
 
 The release APK is about 16 MB. The AI models, the ONNX Runtime engine (one pack per CPU type), emoji image
-styles, the large Russian dictionary and the swipe model for non-Latin layouts are download-on-demand packs.
+styles, the large Russian dictionary, word lists for other languages
+([language-packs](language-packs/v1/NOTICE.txt), CC BY-SA 4.0) and the swipe model for non-Latin layouts are download-on-demand packs.
 The swipe model for Latin letters (English, Singlish) stays in the APK, so it works offline from the start.
 
 ## Everything else from upstream

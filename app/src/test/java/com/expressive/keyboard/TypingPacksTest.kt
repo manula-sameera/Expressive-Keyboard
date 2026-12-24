@@ -22,6 +22,14 @@ class TypingPacksTest {
         assertTrue(runCatching { TypingPacks.catalog(byteArrayOf()) }.isFailure)
     }
 
+    /** The copies in language-packs/v1 are what the app downloads. */
+    @Test fun repositoryCopiesMatchTheCatalog() {
+        val dir = java.io.File("../language-packs/v1")
+        val entries = TypingPacks.catalog(java.io.File(dir, "catalog.txt").readBytes())
+        assertEquals(emptySet<String>(), TypingPacks.available - entries.keys)
+        for (e in entries.values) TypingPacks.parse(java.io.File(dir, e.name).readBytes(), e)
+    }
+
     @Test fun sizeAndChecksumBeforeParsing() {
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).bufferedWriter().use { writer ->

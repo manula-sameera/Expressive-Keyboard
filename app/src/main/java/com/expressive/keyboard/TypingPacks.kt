@@ -16,7 +16,8 @@ import java.util.zip.GZIPInputStream
 
 /** No identifiers, settings, input or context are sent to the package host. */
 internal object TypingPacks {
-    private const val HOST = ExpressiveCloud.DEFAULT_WORKER_URL + "/typing/v1/"
+    // Copy of the author's signed packs in this repository, see tools/typing/mirror_packs.py
+    private const val HOST = "https://raw.githubusercontent.com/" + Updater.REPO + "/main/language-packs/v1/"
     private const val KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAytfDjBylniZkfYoZrhXghyPohKPnMgnKomi9BLYSBZ7W9lGFTz6LzsrAWJhh16H5/qBVbl1TcMm+R2usqWMlE2NZJT/HCbzJ503IekUECVAh3KpdteUBHOZ5GfvL1ie7z63sZd0QyFWMWiN4jsg5kFPe2B8UbSWfZAuAhCOlFymgv66+fOGjTl627y8+ERRhxQnF+UfcsFVBCCyMbDHVl2vw5guXpQaU5JMPulb1NT9qvC32mbACwmrouNpUF1jUFLP5VQ+uawEBhfreOMVdD/DZC0OmMxlMOMzWkFC7WU+0SVKR8XcX92xHXeXB3fAhSPXDcC6nICib1PixoYuEDQIDAQAB"
     private const val MIN_FREE_SPACE = 16_000_000L
     private const val CACHE_LIMIT = 25_000_000L

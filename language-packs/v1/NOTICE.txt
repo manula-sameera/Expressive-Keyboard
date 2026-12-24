@@ -1,0 +1,105 @@
+Expressive Keyboard language packages
+
+Modified frequency tables, normalized, filtered and compressed. Redistributed under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+FrequencyWords by Hermit Dave and contributors, based on OpenSubtitles 2018.
+https://github.com/hermitdave/FrequencyWords/tree/master/content/2018
+Co-occurrence counts and vocabulary from Tatoeba sentence exports, CC BY 2.0 FR.
+https://tatoeba.org/en/downloads
+https://creativecommons.org/licenses/by/2.0/fr/
+Source identifiers and author lists by language follow. No sentences are included.
+
+af FrequencyWords https://downloads.tatoeba.org/exports/per_language/afr/ af-credits.txt
+alt https://downloads.tatoeba.org/exports/per_language/alt/ alt-credits.txt
+ar FrequencyWords https://downloads.tatoeba.org/exports/per_language/ara/ ar-credits.txt
+as https://downloads.tatoeba.org/exports/per_language/asm/ as-credits.txt
+av https://downloads.tatoeba.org/exports/per_language/ava/ av-credits.txt
+az https://downloads.tatoeba.org/exports/per_language/aze/ az-credits.txt
+be https://downloads.tatoeba.org/exports/per_language/bel/ be-credits.txt
+bg FrequencyWords https://downloads.tatoeba.org/exports/per_language/bul/ bg-credits.txt
+bn FrequencyWords https://downloads.tatoeba.org/exports/per_language/ben/ bn-credits.txt
+br FrequencyWords https://downloads.tatoeba.org/exports/per_language/bre/ br-credits.txt
+bs FrequencyWords https://downloads.tatoeba.org/exports/per_language/bos/ bs-credits.txt
+ca FrequencyWords https://downloads.tatoeba.org/exports/per_language/cat/ ca-credits.txt
+ceb https://downloads.tatoeba.org/exports/per_language/ceb/ ceb-credits.txt
+ckb https://downloads.tatoeba.org/exports/per_language/ckb/ ckb-credits.txt
+cs FrequencyWords https://downloads.tatoeba.org/exports/per_language/ces/ cs-credits.txt
+csb https://downloads.tatoeba.org/exports/per_language/csb/ csb-credits.txt
+cv https://downloads.tatoeba.org/exports/per_language/chv/ cv-credits.txt
+cy https://downloads.tatoeba.org/exports/per_language/cym/ cy-credits.txt
+da FrequencyWords https://downloads.tatoeba.org/exports/per_language/dan/ da-credits.txt
+dar https://downloads.tatoeba.org/exports/per_language/dar/ dar-credits.txt
+de FrequencyWords https://downloads.tatoeba.org/exports/per_language/deu/ de-credits.txt
+dsb https://downloads.tatoeba.org/exports/per_language/dsb/ dsb-credits.txt
+el FrequencyWords https://downloads.tatoeba.org/exports/per_language/ell/ el-credits.txt
+eo FrequencyWords https://downloads.tatoeba.org/exports/per_language/epo/ eo-credits.txt
+es FrequencyWords https://downloads.tatoeba.org/exports/per_language/spa/ es-credits.txt
+et FrequencyWords https://downloads.tatoeba.org/exports/per_language/est/ et-credits.txt
+eu FrequencyWords https://downloads.tatoeba.org/exports/per_language/eus/ eu-credits.txt
+fa FrequencyWords https://downloads.tatoeba.org/exports/per_language/pes/ fa-credits.txt
+fi FrequencyWords https://downloads.tatoeba.org/exports/per_language/fin/ fi-credits.txt
+fr FrequencyWords https://downloads.tatoeba.org/exports/per_language/fra/ fr-credits.txt
+ga https://downloads.tatoeba.org/exports/per_language/gle/ ga-credits.txt
+gd https://downloads.tatoeba.org/exports/per_language/gla/ gd-credits.txt
+gl FrequencyWords https://downloads.tatoeba.org/exports/per_language/glg/ gl-credits.txt
+gn https://downloads.tatoeba.org/exports/per_language/grn/ gn-credits.txt
+ha https://downloads.tatoeba.org/exports/per_language/hau/ ha-credits.txt
+he FrequencyWords https://downloads.tatoeba.org/exports/per_language/heb/ he-credits.txt
+hi FrequencyWords https://downloads.tatoeba.org/exports/per_language/hin/ hi-credits.txt
+hr FrequencyWords https://downloads.tatoeba.org/exports/per_language/hrv/ hr-credits.txt
+hsb https://downloads.tatoeba.org/exports/per_language/hsb/ hsb-credits.txt
+hu FrequencyWords https://downloads.tatoeba.org/exports/per_language/hun/ hu-credits.txt
+hy FrequencyWords https://downloads.tatoeba.org/exports/per_language/hye/ hy-credits.txt
+ia https://downloads.tatoeba.org/exports/per_language/ina/ ia-credits.txt
+id FrequencyWords https://downloads.tatoeba.org/exports/per_language/ind/ id-credits.txt
+io https://downloads.tatoeba.org/exports/per_language/ido/ io-credits.txt
+is FrequencyWords https://downloads.tatoeba.org/exports/per_language/isl/ is-credits.txt
+it FrequencyWords https://downloads.tatoeba.org/exports/per_language/ita/ it-credits.txt
+jv https://downloads.tatoeba.org/exports/per_language/jav/ jv-credits.txt
+ka FrequencyWords https://downloads.tatoeba.org/exports/per_language/kat/ ka-credits.txt
+kab https://downloads.tatoeba.org/exports/per_language/kab/ kab-credits.txt
+kk FrequencyWords https://downloads.tatoeba.org/exports/per_language/kaz/ kk-credits.txt
+ko FrequencyWords https://downloads.tatoeba.org/exports/per_language/kor/ ko-credits.txt
+la https://downloads.tatoeba.org/exports/per_language/lat/ la-credits.txt
+lij https://downloads.tatoeba.org/exports/per_language/lij/ lij-credits.txt
+ln https://downloads.tatoeba.org/exports/per_language/lin/ ln-credits.txt
+lt FrequencyWords https://downloads.tatoeba.org/exports/per_language/lit/ lt-credits.txt
+lv FrequencyWords 
+mhr https://downloads.tatoeba.org/exports/per_language/mhr/ mhr-credits.txt
+mk FrequencyWords https://downloads.tatoeba.org/exports/per_language/mkd/ mk-credits.txt
+ml FrequencyWords https://downloads.tatoeba.org/exports/per_language/mal/ ml-credits.txt
+mn https://downloads.tatoeba.org/exports/per_language/mon/ mn-credits.txt
+mr https://downloads.tatoeba.org/exports/per_language/mar/ mr-credits.txt
+ms FrequencyWords 
+nl FrequencyWords https://downloads.tatoeba.org/exports/per_language/nld/ nl-credits.txt
+no FrequencyWords https://downloads.tatoeba.org/exports/per_language/nob/ no-credits.txt
+oc https://downloads.tatoeba.org/exports/per_language/oci/ oc-credits.txt
+os https://downloads.tatoeba.org/exports/per_language/oss/ os-credits.txt
+pl FrequencyWords https://downloads.tatoeba.org/exports/per_language/pol/ pl-credits.txt
+pt FrequencyWords https://downloads.tatoeba.org/exports/per_language/por/ pt-credits.txt
+rn https://downloads.tatoeba.org/exports/per_language/run/ rn-credits.txt
+ro FrequencyWords https://downloads.tatoeba.org/exports/per_language/ron/ ro-credits.txt
+sah https://downloads.tatoeba.org/exports/per_language/sah/ sah-credits.txt
+si FrequencyWords https://downloads.tatoeba.org/exports/per_language/sin/ si-credits.txt
+sk FrequencyWords https://downloads.tatoeba.org/exports/per_language/slk/ sk-credits.txt
+sl FrequencyWords https://downloads.tatoeba.org/exports/per_language/slv/ sl-credits.txt
+sq FrequencyWords https://downloads.tatoeba.org/exports/per_language/sqi/ sq-credits.txt
+sr FrequencyWords https://downloads.tatoeba.org/exports/per_language/srp/ sr-credits.txt
+su https://downloads.tatoeba.org/exports/per_language/sun/ su-credits.txt
+sv FrequencyWords https://downloads.tatoeba.org/exports/per_language/swe/ sv-credits.txt
+ta FrequencyWords https://downloads.tatoeba.org/exports/per_language/tam/ ta-credits.txt
+te FrequencyWords https://downloads.tatoeba.org/exports/per_language/tel/ te-credits.txt
+th FrequencyWords https://downloads.tatoeba.org/exports/per_language/tha/ th-credits.txt
+ti https://downloads.tatoeba.org/exports/per_language/tir/ ti-credits.txt
+tk https://downloads.tatoeba.org/exports/per_language/tuk/ tk-credits.txt
+tl FrequencyWords https://downloads.tatoeba.org/exports/per_language/tgl/ tl-credits.txt
+tr FrequencyWords https://downloads.tatoeba.org/exports/per_language/tur/ tr-credits.txt
+tt https://downloads.tatoeba.org/exports/per_language/tat/ tt-credits.txt
+udm https://downloads.tatoeba.org/exports/per_language/udm/ udm-credits.txt
+ug https://downloads.tatoeba.org/exports/per_language/uig/ ug-credits.txt
+uk FrequencyWords https://downloads.tatoeba.org/exports/per_language/ukr/ uk-credits.txt
+ur FrequencyWords https://downloads.tatoeba.org/exports/per_language/urd/ ur-credits.txt
+uz https://downloads.tatoeba.org/exports/per_language/uzb/ uz-credits.txt
+vi FrequencyWords https://downloads.tatoeba.org/exports/per_language/vie/ vi-credits.txt
+xal https://downloads.tatoeba.org/exports/per_language/xal/ xal-credits.txt
+yi https://downloads.tatoeba.org/exports/per_language/yid/ yi-credits.txt
