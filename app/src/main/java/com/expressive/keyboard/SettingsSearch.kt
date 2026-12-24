@@ -185,7 +185,8 @@ object SettingsSearch {
         add(SettingsPage.TYPING, "Знаки после пробела", "умная пунктуация smart punctuation")
         add(SettingsPage.TYPING, "Два дефиса — длинное тире", "тире дефис dash merge")
         add(SettingsPage.TYPING, "Калькулятор", "считать ответ после равно = calculator", target = "Ответ после знака «=»|Калькулятор")
-        add(SettingsPage.TYPING, "Автозаполнение в клавиатуре", "автозаполнение пароли логины чипы google autofill passwords", target = "Автозаполнение в клавиатуре|Автозаполнение")
+        add(SettingsPage.TYPING, "Автозаполнение в клавиатуре", "автозаполнение пароли логины чипы google autofill passwords панель ключ карта адрес cards addresses", target = "Автозаполнение в клавиатуре|Автозаполнение")
+        add(SettingsPage.TYPING, "Предлагать код из SMS", "код смс подтверждение otp sms code verification 2fa", target = "Предлагать код из SMS|Коды из SMS")
         add(SettingsPage.TYPING, "Инкогнито", "приватный режим не запоминать слова буфер incognito")
         add(SettingsPage.TYPING, "Инкогнито в приватных вкладках", "авто инкогнито браузер chrome private tab auto incognito")
         add(SettingsPage.TYPING, "Исправление текста ИИ", "нейросеть ai gemini claude openai groq openrouter languagetool api ключ", target = "Исправление текста ИИ|ИИ")
@@ -239,7 +240,7 @@ object SettingsSearch {
         add(SettingsPage.BACKUP, "Очистить выученные слова", "сброс словаря т9 clear learned")
         add(SettingsPage.BACKUP, "Очистить недавние эмодзи", "сброс недавних смайлов clear recents")
         add(SettingsPage.ABOUT, "О приложении", "версия обновления github язык интерфейса about updates", target = "")
-        add(SettingsPage.HOME, "Язык приложения", "язык интерфейса русский english app language")
+        add(SettingsPage.HOME, "Язык приложения", "язык интерфейса русский english sinhala සිංහල app language")
         add(SettingsPage.HOME, "Иконка приложения", "иконка значок лаунчер рабочий стол старая новая app icon")
         add(SettingsPage.HOME, "Классический вид настроек", "без нижней панели список classic ui")
         add(SettingsPage.HOME, "Предпросмотр клавиатуры", "мини клавиатура превью preview")
@@ -248,7 +249,10 @@ object SettingsSearch {
     private const val EN_KEYS = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./"
     private const val RU_KEYS = "ёйцукенгшщзхъфывапролджэячсмитьбю."
 
-    private fun norm(s: String): String = s.trim().lowercase().replace('ё', 'е')
+    private fun norm(s: String): String = s.trim().lowercase().replace('ё', 'е').replace("\u200D", "")
+
+    /** Sinhala interface: people also search in English ("font"), so the English text is searched too. */
+    private fun english(ru: String): String = if (I18n.lang == "si") norm(englishOf(ru)) else ""
 
     /** Проверяет, соответствует ли заголовок пункта/секции целевому ключу из поиска. */
     fun matchesTarget(targetKey: String, candidateTitle: String): Boolean {
@@ -358,7 +362,7 @@ object SettingsSearch {
             if (p == SettingsPage.HOME || p == SettingsPage.THEME_EDITOR) continue
             val disp = tr(p.title)
             val tNorm = norm(disp)
-            val hay = "$tNorm ${norm(p.title)} ${norm(tr(p.subtitle))} ${norm(p.subtitle)}"
+            val hay = "$tNorm ${norm(p.title)} ${norm(tr(p.subtitle))} ${norm(p.subtitle)} ${english(p.title)} ${english(p.subtitle)}"
             val s0 = scoreQuery(q0, tNorm, hay)
             val s1 = if (qSwap != q0) (scoreQuery(qSwap, tNorm, hay) * 4) / 5 else 0
             val best = maxOf(s0, s1)
@@ -370,7 +374,7 @@ object SettingsSearch {
             val disp = tr(e.title)
             val tNorm = norm(disp)
             val pageNorm = "${norm(tr(e.page.title))} ${norm(e.page.title)}"
-            val hay = "$tNorm ${norm(e.title)} ${norm(e.keywords)} $pageNorm"
+            val hay = "$tNorm ${norm(e.title)} ${norm(e.keywords)} $pageNorm ${english(e.title)}"
             val s0 = scoreQuery(q0, tNorm, hay)
             val s1 = if (qSwap != q0) (scoreQuery(qSwap, tNorm, hay) * 4) / 5 else 0
             val best = maxOf(s0, s1)

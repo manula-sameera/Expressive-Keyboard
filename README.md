@@ -21,7 +21,7 @@ Requires Android 8.0 or newer.
 The upstream keyboard is aimed at Russian and English speakers. It had a basic Sinhala (Wijesekara) layout,
 but no Sinhala dictionary, no way to type Sinhala from a Latin keyboard, and its APK had grown to about 100 MB
 because of a bundled AI model. This fork fixes those for Sinhala users and keeps merging upstream updates
-(current fork version: 11.9.0).
+(current fork version: 11.15.0).
 
 | | Upstream | This fork |
 |---|---|---|
@@ -52,6 +52,11 @@ simpler phone layout, and many just type Singlish on QWERTY.
 </p>
 <p><img src="docs/media/screenshots/settings-sinhala-layouts.png" width="250" alt="Choosing Sinhala layouts"></p>
 
+### Sinhala app menus
+
+The app's menus and settings are available in Sinhala: **Settings → App language → සිංහල**, or automatically when the
+phone is in Sinhala. Theme Studio, the advanced theme editor, stays in English.
+
 ### Singlish to Sinhala suggestions
 
 **Why:** most people in Sri Lanka chat in Singlish because it is faster on a QWERTY keyboard, but they would
@@ -61,6 +66,10 @@ rather send real Sinhala.
 - The suggestion bar shows the matching Sinhala words (ගෙදර, මම, ඔයාට) from the Sinhala dictionary,
   so several spellings of the same sound still find the right word.
 - Tap a suggestion, or press space to take the first one.
+- **Swipe it:** glide through the letters of `gedara` to get ගෙදර. Swiping works on both Wijesekara layouts too.
+- **Singlish → සිංහල** in the toolbar turns text you already typed into Sinhala: the selection, or the whole field.
+  English words, links and numbers stay as they are.
+- Words you teach one Sinhala layout are known on all three.
 
 <p><img src="docs/media/sinhala-ai/singlish-suggestions.gif" width="300" alt="Typing gedara gives ගෙදර"></p>
 

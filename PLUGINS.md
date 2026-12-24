@@ -119,7 +119,7 @@ kb.addButton({ title: "Привет", icon: "👋", toolbar: true, onClick: func
 | `kb.language()` / `kb.setLanguage(id)` / `kb.languages()` | Текущий язык / сменить / включённые языки |
 | `kb.shift()` / `kb.setShift(s)` | `off`, `single`, `caps` |
 | `kb.field()` | `{ package, inputType, password, multiLine, action, hint }` |
-| `kb.openPanel(id)` / `kb.closePanel()` | `keyboard`, `emoji`, `clipboard`, `translate`, `gif`, `voice`, `plugins`, `plugin:<id мода>/<id панели>` |
+| `kb.openPanel(id)` / `kb.closePanel()` | `keyboard`, `emoji`, `clipboard`, `autofill`, `translate`, `gif`, `voice`, `plugins`, `plugin:<id мода>/<id панели>` |
 | `kb.status(text)` / `kb.toast(text)` | Строка состояния на панели плагинов / всплывающее сообщение |
 | `kb.vibrate(ms)` / `kb.hide()` | Вибрация / скрыть клавиатуру |
 | `kb.clipboard()` / `kb.copy(text)` | История буфера (*clipboard*) / скопировать |
@@ -596,6 +596,7 @@ Shift и ⌫ добавляются в последний ряд сами. Не�
 | `url_encode` / `url_decode` | URL-кодирование |
 | `translit` | Кириллица → латиница |
 | `layout_swap` | Исправить раскладку: `ghbdtn` → `привет` |
+| `singlish` | Singlish → сингальский: `mama gedara yanawa` → `මම ගෙදර යනවා`; английские слова, ссылки и числа остаются |
 | `strike` | З̶а̶ч̶е̶р̶к̶н̶у̶т̶ь̶ |
 | `spaced` | р а з р я д к а |
 | `calc` | `2+2*3` → `2+2*3 = 8` (`+ - * / ^ %`, скобки, `×` `÷`, запятая) |

@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import java.util.Locale
 
 // ============================================================================
-// ЯЗЫК ИНТЕРФЕЙСА: русский или английский
+// ЯЗЫК ИНТЕРФЕЙСА: русский, английский, испанский или сингальский
 // Строки в коде пишутся по-русски; tr() возвращает английский перевод, если он выбран.
 // Общие компоненты настроек (разделы, переключатели, ползунки, выбор) переводят свои подписи сами.
 // ============================================================================
@@ -18,27 +18,34 @@ object I18n {
     private fun systemLang(): String = when (Locale.getDefault().language) {
         "ru", "uk", "be", "kk", "ky", "tg", "tt", "ba", "uz" -> "ru"
         "es" -> "es"
+        "si" -> "si"
         else -> "en"
     }
 
-    /** setting: SYSTEM, ru или en. */
+    /** setting: SYSTEM, ru, en или si. */
     fun apply(setting: String) {
         val next = when (setting) {
-            "ru", "en" -> setting
+            "ru", "en", "si" -> setting
             else -> systemLang()
         }
         if (next != lang) lang = next
     }
 
-    /** Не русский: английский и испанский (для испанского недостающие строки берутся из английского). */
+    /** Не русский: английский, испанский и сингальский (их недостающие строки берутся из английского). */
     val isEnglish: Boolean get() = lang != "ru"
+
+    /** На каком языке система называет языки и страны в нерусском интерфейсе. */
+    val nameLocale: Locale get() = if (lang == "si") Locale.forLanguageTag("si") else Locale.ENGLISH
 }
 
 fun tr(ru: String): String = when (I18n.lang) {
     "ru" -> ru
     "es" -> ES_EXTRA[ru] ?: ES_STRINGS[ru] ?: EN_EXTRA[ru] ?: EN_STRINGS[ru] ?: ru
-    else -> EN_EXTRA[ru] ?: EN_STRINGS[ru] ?: ru
+    "si" -> SI_STRINGS[ru] ?: englishOf(ru)
+    else -> englishOf(ru)
 }
+
+internal fun englishOf(ru: String): String = EN_EXTRA[ru] ?: EN_STRINGS[ru] ?: ru
 
 /** Подстановки {0}, {1}…: tr("Словарь «{0}»: {1} слов", name, n). */
 fun tr(ru: String, vararg args: Any?): String {
@@ -1388,8 +1395,19 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     // встроенные плагины и моды: имена, описания, действия, панели и настройки
     "Калькулятор" to "Calculator",
     "Автозаполнение" to "Autofill",
+    "Ищу записи для этого поля…" to "Looking for entries for this field…",
+    "Служба автозаполнения не выбрана" to "No autofill service is chosen",
+    "Автозаполнение в клавиатуре выключено" to "Autofill in keyboard is off",
+    "Нет записей для этого поля. Нажмите на поле логина, пароля, карты или адреса." to "No entries for this field. Tap a login, password, card or address field.",
+    "Выбрать службу" to "Choose service",
+    "Спросить ещё раз" to "Ask again",
+    "Все записи" to "All entries",
     "Автозаполнение в клавиатуре" to "Autofill in keyboard",
     "Пароли, логины и карты из Google и других менеджеров — чипами над клавиатурой. Выключите, если чипы не появляются: тогда служба автозаполнения покажет своё меню у поля." to "Passwords, logins and cards from Google and other managers as chips above the keys. Turn off if chips don't appear: the autofill service will then show its own menu by the field.",
+    "Вставить код из SMS" to "Paste code from SMS",
+    "Коды из SMS" to "SMS codes",
+    "Предлагать код из SMS" to "Suggest codes from SMS",
+    "Пришёл код — над клавишами появится кнопка. Google покажет сообщение и спросит разрешение; доступа к SMS у клавиатуры нет. Нужны сервисы Google Play." to "When a code arrives, a button appears above the keys. Google shows the message and asks your permission; the keyboard has no access to your SMS. Needs Google Play services.",
     "Заметки" to "Notes",
     "Ёлочки «»" to "Smart quotes",
     "Студия" to "Studio",

@@ -148,7 +148,7 @@ import kotlin.math.sqrt
 // ============================================================================
 
 /** Что сейчас в строке над клавиатурой. */
-internal enum class HeaderMode { TOOLS, CANDIDATES, INLINE, OFFER, CALCULATION, SUGGESTIONS }
+internal enum class HeaderMode { TOOLS, CANDIDATES, SMS_CODE, INLINE, OFFER, CALCULATION, SUGGESTIONS }
 
 internal fun shouldShowHeaderBar(state: KeyboardState, settings: KeyboardSettings, hasToolbarItems: Boolean): Boolean {
     val panel = state.panel
@@ -161,7 +161,8 @@ internal fun shouldShowHeaderBar(state: KeyboardState, settings: KeyboardSetting
         (state.clipOfferSecret || (settings.clipboardHistory && !state.passwordField))
     val hasCalc = settings.inlineCalculator && state.calculation != null
     val hasSuggestions = settings.showSuggestions && state.suggestions.any { !it.isEmpty }
-    return hasCandidates || hasInline || hasClipOffer || hasCalc || hasSuggestions
+    val hasSmsCode = settings.smsCodeHint && state.smsCodeReady && state.codeField
+    return hasCandidates || hasSmsCode || hasInline || hasClipOffer || hasCalc || hasSuggestions
 }
 
 @Composable
@@ -177,9 +178,12 @@ internal fun HeaderBar(
     val hasToolbarItems = Toolbar.hasVisibleItems(settings)
     val candidates = state.candidates
     val showCandidates = candidates.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen
+    // код из SMS живёт пять минут и нужен прямо сейчас — он важнее всего, кроме иероглифов
+    val smsCode = settings.smsCodeHint && state.smsCodeReady && state.codeField &&
+        panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates
     // пароли и логины от службы автозаполнения — пока ничего не набрано; потом уступают подсказкам слов
     val inline = state.inlineSuggestions.takeIf {
-        it.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates &&
+        it.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates && !smsCode &&
             state.suggestions.none { c -> !c.isEmpty && !c.isUndo && c.isKeepExact && c.isPrimary }
     }
     val visibleOffer = state.clipOffer.takeIf {
@@ -193,7 +197,7 @@ internal fun HeaderBar(
     val offer = visibleOffer.takeIf {
         !compactOffer &&
         (settings.clipboardOfferPosition == "SUGGESTIONS" || state.clipOfferSecret || it?.let(ClipImages::isImage) == true) &&
-            inline == null && !state.toolbarOpen && !showCandidates && !showCalculation
+            inline == null && !smsCode && !state.toolbarOpen && !showCandidates && !showCalculation
     }
     if (visibleOffer != null && offer == null && !compactOffer && settings.clipboardOfferPosition != "SUGGESTIONS") {
         ClipOfferStrip(visibleOffer, actions, palette, font, secret = state.clipOfferSecret)
@@ -201,7 +205,7 @@ internal fun HeaderBar(
     // пустое поле — меню функций вместо подсказок (только если есть видимые кнопки на панели)
     // в переводчике — подсказки для набираемого там слова
     val translating = panel == ActivePanel.TRANSLATE && settings.showSuggestions
-    val tools = hasToolbarItems && !showCandidates && offer == null && inline == null &&
+    val tools = hasToolbarItems && !showCandidates && !smsCode && offer == null && inline == null &&
         (state.toolbarOpen || (!translating && (panel != ActivePanel.KEYBOARD || !settings.showSuggestions || (state.fieldEmpty && !state.toolsDismissed && !settings.pinnedTools))))
     val headerH = (if (settings.landscape) settings.headerHeightDp - 8f else settings.headerHeightDp).dp
     val button = (headerH - 6.dp).coerceAtLeast(32.dp)
@@ -228,7 +232,7 @@ internal fun HeaderBar(
         }
     }
     // «подсказкам вся ширина»: пока в строке есть слова, кнопки меню и микрофона уходят
-    val wordsShown = panel == ActivePanel.KEYBOARD && !tools && !showCandidates && inline == null && offer == null &&
+    val wordsShown = panel == ActivePanel.KEYBOARD && !tools && !showCandidates && !smsCode && inline == null && offer == null &&
         state.suggestions.any { !it.isEmpty }
     val sideHidden = settings.suggestionsFullWidth && wordsShown
     val showLeftButton = (panel != ActivePanel.KEYBOARD || (settings.toolsButton && hasToolbarItems)) && !sideHidden
@@ -292,6 +296,7 @@ internal fun HeaderBar(
             contentAlignment = Alignment.Center
         ) {
             val mode = when {
+                smsCode -> HeaderMode.SMS_CODE
                 showCalculation -> HeaderMode.CALCULATION
                 tools -> HeaderMode.TOOLS
                 showCandidates -> HeaderMode.CANDIDATES
@@ -305,6 +310,7 @@ internal fun HeaderBar(
                 when (m) {
                     HeaderMode.TOOLS -> ToolbarPill(state, actions, settings, palette)
                     HeaderMode.CANDIDATES -> CandidateStrip(candidates, actions, palette, font)
+                    HeaderMode.SMS_CODE -> SmsCodeStrip(actions, palette, font)
                     HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it) }
                     HeaderMode.OFFER -> offer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
                     HeaderMode.CALCULATION -> state.calculation?.let {
@@ -544,7 +550,7 @@ internal fun InlineSuggestionStrip(views: List<android.view.View>) {
  * передаёт свой clipBounds этой поверхности, поэтому после каждой прокрутки сами обрезаем каждый чип
  * по видимой части строки, а целиком скрытые прячем.
  */
-private class InlineChipScroller(context: android.content.Context) : android.widget.HorizontalScrollView(context) {
+internal class InlineChipScroller(context: android.content.Context) : android.widget.HorizontalScrollView(context) {
     private val row = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -563,9 +569,14 @@ private class InlineChipScroller(context: android.content.Context) : android.wid
         row.removeAllViews()
         views.forEachIndexed { i, v ->
             (v.parent as? android.view.ViewGroup)?.removeView(v)
+            // размер чипа система записала в его layoutParams; сам он себя не измеряет, и с WRAP_CONTENT
+            // внутри прокрутки получал ширину 0 — чипы были невидимы
+            val size = v.layoutParams
             row.addView(
                 v,
-                android.widget.LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                android.widget.LinearLayout.LayoutParams(
+                    size?.width ?: LayoutParams.WRAP_CONTENT, size?.height ?: LayoutParams.WRAP_CONTENT
+                ).apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     if (i > 0) marginStart = gap
                 }
@@ -740,6 +751,33 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
     }
 }
 
+/** Пришло SMS с кодом: нажатие открывает окно согласия Google и вставляет код, ✕ убирает. */
+@Composable
+internal fun SmsCodeStrip(actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp)).background(palette.accentSoft)
+                .clickable { actions.pasteSmsCode() }.padding(start = 6.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Pin, null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+            }
+            Text(
+                tr("Вставить код из SMS"),
+                color = palette.onAccentSoft, fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).clickable { actions.dismissSmsCode() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Close, tr("Скрыть"), tint = palette.onFunc.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+    }
+}
+
 /** Подсказки как в Gboard и iOS: три слова через тонкие разделители, главное — жирное по центру. */
 @Composable
 internal fun PlainSuggestionStrip(
@@ -838,6 +876,7 @@ object Toolbar {
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
+        if (AutofillProviders.supported) add(ToolDef("autofill", tr("Автозаполнение"), "autofill", Icons.Rounded.Key, null))
         add(ToolDef("undo", tr("Отменить"), "undo", Icons.AutoMirrored.Rounded.Undo, null))
         add(ToolDef("redo", tr("Повторить действие"), "redo", Icons.AutoMirrored.Rounded.Redo, null))
         add(ToolDef("emoji", tr("Эмодзи"), "emoji", Icons.Rounded.EmojiEmotions, null))
@@ -920,6 +959,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                 if (settings.clipboardQuickPaste && state.panel != ActivePanel.CLIPBOARD) actions.quickPasteClipboard()
                 else actions.togglePanel(ActivePanel.CLIPBOARD)
             }
+            id == "autofill" -> actions.togglePanel(ActivePanel.AUTOFILL)
             id == "undo" -> actions.editKey("undo")
             id == "redo" -> actions.editKey("redo")
             id == "emoji" -> actions.togglePanel(ActivePanel.EMOJI)
@@ -1038,6 +1078,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                     "ai_fix" -> state.aiBusy || state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
+                    "autofill" -> state.panel == ActivePanel.AUTOFILL
                     "emoji" -> state.panel == ActivePanel.EMOJI || state.panel == ActivePanel.EMOJI_SEARCH
                     "one_handed" -> settings.oneHanded != "OFF"
                     "floating" -> settings.floating

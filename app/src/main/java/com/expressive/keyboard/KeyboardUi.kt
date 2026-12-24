@@ -1131,7 +1131,7 @@ internal fun KeyboardScreen(
             CompositionLocalProvider(LocalGlassMerge provides merge) {
                 Box(Modifier.fillMaxWidth().height(bodyHeight)) {
                     val bodyPanel = when (panel) {
-                        ActivePanel.EMOJI, ActivePanel.GIF, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS -> panel
+                        ActivePanel.EMOJI, ActivePanel.GIF, ActivePanel.CLIPBOARD, ActivePanel.VOICE, ActivePanel.PLUGINS, ActivePanel.AUTOFILL -> panel
                         else -> ActivePanel.KEYBOARD
                     }
                     val targetBody = if (bodyPanel == ActivePanel.KEYBOARD) {
@@ -1319,7 +1319,8 @@ private fun PanelBody(
         target.panel == ActivePanel.GIF ||
         target.panel == ActivePanel.CLIPBOARD ||
         target.panel == ActivePanel.VOICE ||
-        target.panel == ActivePanel.PLUGINS
+        target.panel == ActivePanel.PLUGINS ||
+        target.panel == ActivePanel.AUTOFILL
     if (isPanel) {
         if (studioBounds != null && active) {
             DisposableEffect(studioBounds, target.panel) {
@@ -1338,6 +1339,7 @@ private fun PanelBody(
                 ActivePanel.CLIPBOARD -> ClipboardPanel(state, actions, settings, palette, font)
                 ActivePanel.VOICE -> VoicePanel(state, actions, voice, palette, font, spec)
                 ActivePanel.PLUGINS -> PluginsPanel(state, actions, palette, font)
+                ActivePanel.AUTOFILL -> AutofillPanel(state, actions, settings, palette, font, active)
                 else -> Unit
             }
         }
@@ -1450,7 +1452,8 @@ private fun KeyGrid(
         else KeyboardLayouts.holdSymbols(baseRows, KeyboardLayouts.rows(lang, 1, false, user = settings.userLayoutMap))
     }
     val upper = shift != ShiftState.OFF && page == 0
-    val glideEnabled = settings.glideTyping && state.glideAllowed && page == 0 && lang.composer == Composer.NONE
+    val glideEnabled = settings.glideTyping && state.glideAllowed && page == 0 &&
+        (lang.composer == Composer.NONE || lang.composer == Composer.SINGLISH)
     val dense = remember(page, rows) { page == 0 && rows.any { r -> r.keys.count { it.type == KeyType.CHARACTER } >= 11 } }
     val hSpace = (if (dense) min(settings.keySpacingDp, 4f) else settings.keySpacingDp).dp
     val wave = if (keyMotion?.byKey == true && animationScope != null) keyMotion.progress(animationScope) else null

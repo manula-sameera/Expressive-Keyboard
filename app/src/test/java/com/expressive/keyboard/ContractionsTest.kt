@@ -34,7 +34,7 @@ class ContractionsTest {
             .mapValues { (_, p) -> Offset((p.second + 0.5f) * keyW, (p.first + 0.5f) * keyH) }
         val path = listOf('d', 'o', 'n', 't').map { keys.getValue(it) }
         // «dont» в словаре тоже есть, но правильное слово частотнее — как после добавления сокращений
-        val lexicon = listOf("don't" to 1f, "dont" to 5f, "done" to 9f)
+        val lexicon = listOf(GlideWord("don't", 1f), GlideWord("dont", 5f), GlideWord("done", 9f))
         assertEquals("don't", GlideDecoder.decode(path, keys, keyW, lexicon, 1).firstOrNull())
     }
 

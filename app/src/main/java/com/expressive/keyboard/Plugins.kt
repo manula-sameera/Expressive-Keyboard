@@ -353,7 +353,7 @@ object PluginParser {
         "upper", "lower", "title", "sentence", "reverse", "mock", "wrap", "regex", "trim",
         "sort_lines", "unique_lines", "base64_encode", "base64_decode", "url_encode", "url_decode",
         "translit", "layout_swap", "strike", "spaced", "calc", "camel", "snake", "kebab", "bold", "italic",
-        "superscript"
+        "superscript", "singlish"
     )
     val LAYOUT_IDS = setOf("symbols", "symbols2")
     private val LANG_ID = Regex("^[a-z]{2,3}([-_][a-z0-9]{2,8})?$")
@@ -415,7 +415,7 @@ object PluginParser {
                     pattern = a.optString("pattern"),
                     replacement = a.optString("replacement"),
                     key = key,
-                    scope = a.optString("scope", "auto").lowercase().let { if (it in setOf("auto", "word", "text", "selection")) it else "auto" },
+                    scope = a.optString("scope", "auto").lowercase().let { if (it in setOf("auto", "word", "text", "selection", "selection_or_text")) it else "auto" },
                     url = url,
                     method = a.optString("method", "GET").uppercase().let { if (it == "POST") "POST" else "GET" },
                     body = a.optString("body"),
@@ -747,6 +747,7 @@ object PluginTransforms {
                 }
             }
         }
+        "singlish" -> WordPredictorEngine.convertSinglish(input)
         "layout_swap" -> {
             val cyr = input.count { it in RU_LAYOUT }
             val lat = input.count { it in EN_LAYOUT }

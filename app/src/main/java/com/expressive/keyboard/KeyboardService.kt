@@ -122,6 +122,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -158,6 +159,9 @@ internal data class FieldFlags(
     val autoCap: Boolean = false,
     val directTyping: Boolean = false
 )
+
+/** Сколько ждать записей после просьбы из панели автозаполнения. */
+private const val AUTOFILL_WAIT_MS = 2500L
 
 /** Подсказка «↶ …»: вернуть только что стёртый кусок текста. */
 private const val RESTORE_DELETED = "\u0000restore"
@@ -649,6 +653,11 @@ class ComposeKeyboardService : InputMethodService(),
             delay(150)
             commitPendingVoice()
         }
+        // то же после окна согласия на код из SMS
+        if (SmsCodeBridge.hasPending) serviceScope.launch {
+            delay(150)
+            commitPendingSmsCode()
+        }
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -680,6 +689,44 @@ class ComposeKeyboardService : InputMethodService(),
             }
         }
         ClipStore.scanScreenshots(this, settings, ::onScreenshot)
+    }
+
+    // ------------------------------------------------------------------ код из SMS
+
+    private val smsCodes by lazy { SmsCodeListener(this) { ready ->
+        // служба автозаполнения успела предложить код раньше — второй кнопки не нужно
+        kb.smsCodeReady = ready && !(kb.inlineSuggestions.isNotEmpty() && SystemClock.elapsedRealtime() - inlineAt < SAME_CODE_MS)
+    } }
+    /** Когда служба автозаполнения последний раз прислала свои подсказки (elapsedRealtime). */
+    private var inlineAt = 0L
+
+    private fun watchSmsCode(info: EditorInfo?) {
+        val type = info?.inputType ?: 0
+        val hint = info?.hintText?.toString()
+        kb.codeField = SmsCodes.acceptsCode(type, hint)
+        if (settings.smsCodeHint && settings.showHeader && SmsCodes.shouldListen(type, hint)) smsCodes.listen()
+    }
+
+    override fun pasteSmsCode() {
+        HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
+        val ask = smsCodes.takeConsent() ?: return
+        SmsCodeBridge.launch(this, ask, currentInputEditorInfo?.packageName.orEmpty())
+    }
+
+    override fun dismissSmsCode() {
+        HapticsEngine.tick(this, inputView, settings)
+        smsCodes.clear()
+        watchSmsCode(currentInputEditorInfo)
+    }
+
+    /** Код вставляется только в то приложение, где нажали кнопку, и только в поле, похожее на поле для кода. */
+    private fun commitPendingSmsCode() {
+        val info = currentInputEditorInfo ?: return
+        if (!SmsCodes.acceptsCode(info.inputType, info.hintText?.toString())) return
+        val ic = currentInputConnection ?: return
+        val code = SmsCodeBridge.take(info.packageName.orEmpty()) ?: return
+        val typed = runCatching { ic.getTextBeforeCursor(code.length, 0) }.getOrNull()?.toString().orEmpty()
+        commitEditorText(SmsCodes.remainder(code, typed))
     }
 
     // ------------------------------------------------------------------ автозаполнение (Android 11+)
@@ -714,7 +761,7 @@ class ComposeKeyboardService : InputMethodService(),
             android.util.Size((64 * d).toInt(), (34 * d).toInt()),
             android.util.Size((200 * d).toInt(), (38 * d).toInt())
         ).setStyle(styles).build()
-        InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(6).build()
+        InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(10).build()
     }.getOrNull()
 
     /** Есть ли где показать чипы автозаполнения: включены в настройках и видна верхняя панель. */
@@ -730,6 +777,7 @@ class ComposeKeyboardService : InputMethodService(),
         // каждый ответ — своё поколение: подсказки, раздутые для прошлого поля (или после ухода из поля),
         // приходят асинхронно и не должны заменить подсказки нового поля
         val gen = ++inlineGeneration
+        if (list.isNotEmpty()) stopAutofillAsking()
         if (!canShowInlineSuggestions()) {
             kb.inlineSuggestions = emptyList()
             return false
@@ -745,12 +793,20 @@ class ComposeKeyboardService : InputMethodService(),
                 // закреплённые подсказки (значок службы автозаполнения) — в конец, как у Gboard
                 kb.inlineSuggestions = list.indices.filter { views[it] != null }
                     .sortedBy { if (list[it].info.isPinned) 1 else 0 }.map { views[it]!! }
+                // подсказка пришла вместе с SMS — это тот же код от службы автозаполнения, и он вставляется
+                // одним нажатием: своя кнопка с окном согласия не нужна
+                if (list.any { !it.info.isPinned }) {
+                    inlineAt = SystemClock.elapsedRealtime()
+                    if (kb.smsCodeReady && inlineAt - smsCodes.receivedAt < SAME_CODE_MS) smsCodes.clear()
+                }
             }
         }
         val size = android.util.Size(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
         list.forEachIndexed { i, s ->
             runCatching {
                 s.inflate(this, size, mainExecutor) { v ->
+                    // запись выбрана в панели автозаполнения — поле заполнит служба, а мы возвращаем клавиши
+                    v?.setOnClickListener { if (kb.panel == ActivePanel.AUTOFILL) kb.panel = ActivePanel.KEYBOARD }
                     views[i] = v
                     done()
                 }
@@ -759,8 +815,43 @@ class ComposeKeyboardService : InputMethodService(),
         return true
     }
 
+    private var autofillWait: Job? = null
+
+    private fun stopAutofillAsking() {
+        autofillWait?.cancel()
+        kb.autofillAsking = false
+    }
+
+    /**
+     * Попросить службу найти записи для поля — то же, что пункт «Автозаполнение» в меню поля. Поле может его
+     * не поддерживать (веб-страницы, часть приложений), и клавиатура об этом не узнает, поэтому ждём недолго.
+     */
+    private fun askAutofill() {
+        val ic = currentInputConnection ?: return
+        stopAutofillAsking()
+        kb.autofillAsking = true
+        autofillWait = serviceScope.launch {
+            delay(AUTOFILL_WAIT_MS)
+            kb.autofillAsking = false
+        }
+        ic.performContextMenuAction(android.R.id.autofill)
+    }
+
+    override fun autofill(id: String) {
+        HapticsEngine.keyPress(this, inputView, settings, false)
+        when (id) {
+            "ask" -> askAutofill()
+            "enable" -> KeyboardPrefs.edit(this) { putBoolean("autofill_inline", true) }
+            "choose" -> startActivity(
+                Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        stopAutofillAsking()
         ScriptHost.closeModScreen()
         deletedText = null
         redoDeletedText = null
@@ -875,6 +966,7 @@ class ComposeKeyboardService : InputMethodService(),
         ClipStore.stop(this)
         runCatching { unregisterReceiver(powerReceiver) }
         predictionJob?.cancel()
+        smsCodes.release()
         voice.release()
         WordPredictorEngine.flush()
         serviceScope.cancel()
@@ -1073,6 +1165,7 @@ class ComposeKeyboardService : InputMethodService(),
         kb.passwordField = flags.isPassword
         // в поле пароля и в инкогнито моды не видят ни набираемого текста, ни буфера
         ScriptHost.privateMode = flags.isPassword || settings.incognito
+        watchSmsCode(info)
         val inputType0 = info?.inputType ?: 0
         val cls0 = inputType0 and InputType.TYPE_MASK_CLASS
         val var0 = inputType0 and InputType.TYPE_MASK_VARIATION
@@ -3127,6 +3220,7 @@ class ComposeKeyboardService : InputMethodService(),
         val next = if (old == panel) ActivePanel.KEYBOARD else panel
         if (old == ActivePanel.VOICE && next != ActivePanel.VOICE) voice.stop()
         if (next == ActivePanel.CLIPBOARD) syncClipboard()
+        if (next == ActivePanel.AUTOFILL && kb.inlineSuggestions.isEmpty() && canShowInlineSuggestions()) askAutofill()
         if (next == ActivePanel.EMOJI || next == ActivePanel.EMOJI_SEARCH) EmojiCatalog.warmUp(this, now = true)
         if (next == ActivePanel.EMOJI_SEARCH) {
             kb.emojiQuery = ""
@@ -3887,12 +3981,19 @@ class ComposeKeyboardService : InputMethodService(),
 
     override fun commitGlide(path: List<Offset>, keys: Map<Char, Offset>, keyWidth: Float, tapLetter: String?, timesMs: List<Double>?) {
         if (settings.clipboardHideOnType && kb.clipOffer != null) clearClipOffer()
-        val lang = kb.language
+        val lang = Languages.withUser(kb.language)
+        // Wijesekara under Shift shows other letters on the same keys; words are matched by the unshifted ones
+        val letterKeys = if (!lang.isWijesekara) keys else {
+            val keyOf = SinhalaGlide.keyOf(lang)
+            keys.mapKeys { (c, _) -> keyOf[c] ?: c }
+        }
+        // the first letter is already in the field (Singlish: as Sinhala script), it is not the previous word
+        val tapped = if (tapLetter != null && rawTapOnly(tapLetter)) composing else tapLetter.orEmpty()
         // буква с первой клавиши уже сняла одиночный Shift — слово берёт регистр, каким он был до неё
         val shift = if (tapLetter != null) shiftBeforeKey else kb.shift
         // слово перед свайпом: набираемое (оно сейчас станет предыдущим) или последнее вставленное
-        val prev = if (panelInput == null) composing.ifEmpty { lastCommittedWord } else ""
-        val ctxBefore = if (panelInput == null && !flags.isPassword) contextBeforeWord(if (tapLetter != null) tapLetter else "") else ""
+        val prev = if (panelInput == null) (if (composing == tapped) "" else composing).ifEmpty { lastCommittedWord } else ""
+        val ctxBefore = if (panelInput == null && !flags.isPassword) contextBeforeWord(tapped) else ""
         glideJob?.cancel()
         glideJob = serviceScope.launch {
             val words = withContext(Dispatchers.Default) {
@@ -3904,11 +4005,13 @@ class ComposeKeyboardService : InputMethodService(),
                 } else baseCtx
                 // Сначала нативная нейросеть (Conv1D + BiGRU + Pointer Attention + CTC Beam Search),
                 // при отсутствии модели — плавный фолбэк на геометрический декодер.
-                val neural = if (NeuralSwipeDecoder.isReady()) {
-                    NeuralSwipeDecoder.decode(path, timesMs, keys, keyWidth, lexicon, lang.id, 3, combinedCtx)
+                // Wijesekara: сеть училась на росчерках по QWERTY-подобным раскладкам и на смоделированных росчерках
+                // проигрывает геометрии (89% слов в тройке против 98%), поэтому сразу геометрический декодер.
+                val neural = if (NeuralSwipeDecoder.isReady() && !lang.isWijesekara) {
+                    NeuralSwipeDecoder.decode(path, timesMs, letterKeys, keyWidth, lexicon, "${lang.id}/${lang.rows.hashCode()}", 3, combinedCtx)
                 } else emptyList()
                 neural.ifEmpty {
-                    GlideDecoder.decode(path, keys, keyWidth, lexicon, 3, combinedCtx)
+                    GlideDecoder.decode(path, letterKeys, keyWidth, lexicon, 3, combinedCtx)
                 }
             }
             if (words.isEmpty()) {
@@ -3925,6 +4028,10 @@ class ComposeKeyboardService : InputMethodService(),
             }, tapLetter)
         }
     }
+
+    /** Singlish: the word being typed is only [tapLetter], the key under the start of a swipe. */
+    private fun rawTapOnly(tapLetter: String) =
+        kb.language.composer == Composer.SINGLISH && panelInput == null && composing.isNotEmpty() && rawComposing.equals(tapLetter, ignoreCase = true)
 
     private fun insertGlideWords(words: List<String>, tapLetter: String? = null) {
         var best = words.first()
@@ -3955,13 +4062,17 @@ class ComposeKeyboardService : InputMethodService(),
         val ic = currentInputConnection ?: return
         // что стоит перед словом — читаем ДО правок: посреди своей же правки многие приложения отдают старый текст
         // (ещё с буквой, снятой ниже), и перед словом вставлялся второй пробел
-        val removeTap = tapLetter != null && (
+        val raw = rawComposing
+        val singlish = kb.language.composer == Composer.SINGLISH && composing.isNotEmpty() && raw.isNotEmpty()
+        val removeTap = if (singlish) tapLetter != null && raw.endsWith(tapLetter, ignoreCase = true) else tapLetter != null && (
             (composing.isNotEmpty() && composing.endsWith(tapLetter)) ||
                 (composing.isEmpty() && (lastTypedChar?.toString() == tapLetter.takeLast(1) ||
                     runCatching { ic.getTextBeforeCursor(tapLetter.length, 0)?.toString() }.getOrNull() == tapLetter)))
-        val keepComposing = if (removeTap && composing.isNotEmpty()) composing.dropLast(tapLetter!!.length) else composing
+        val keepComposing = if (removeTap && singlish) raw.dropLast(tapLetter!!.length).let { if (it.isEmpty()) "" else composeRaw(Composer.SINGLISH, it) }
+        else if (removeTap && composing.isNotEmpty()) composing.dropLast(tapLetter!!.length) else composing
         val beforeWord: Char? = if (keepComposing.isNotEmpty()) ' ' else {
-            val drop = if (removeTap) tapLetter!!.length else composing.length
+            // Singlish: k в поле — это «ක්», два знака
+            val drop = if (removeTap && !singlish) tapLetter!!.length else composing.length
             val t = runCatching { ic.getTextBeforeCursor(drop + 1, 0)?.toString() }.getOrNull().orEmpty()
             t.dropLast(min(drop, t.length)).lastOrNull()
         }
@@ -3982,6 +4093,7 @@ class ComposeKeyboardService : InputMethodService(),
             icCommit(ic, " ")
         }
         icSetComposing(ic, best)
+        rawComposing = "" // the word came whole, there are no keys to recompose it from
         ic.endBatchEdit()
         glideWord = true
         undo = null
@@ -4178,6 +4290,24 @@ class ComposeKeyboardService : InputMethodService(),
         schedulePredictions()
     }
 
+    /** Singlish → Sinhala for the selection or the whole field; loads the dictionaries if the languages are off. */
+    private fun convertSinglish(t: TextTarget, title: String) {
+        kb.pluginStatus = "⏳ $title…"
+        serviceScope.launch {
+            val si = Languages.original("si-singlish")
+            // English is needed too: without it "office" would be spelled out in Sinhala
+            val missing = listOfNotNull(si, KeyboardLanguage.EN).filter { !WordPredictorEngine.hasDictionary(it) }
+            missing.forEach { WordPredictorEngine.prepareLite(this@ComposeKeyboardService, it) }
+            withTimeoutOrNull(5_000L) { while (missing.any { !WordPredictorEngine.hasDictionary(it) }) delay(50L) }
+            val out = withContext(Dispatchers.Default) { WordPredictorEngine.convertSinglish(t.text) }
+            val ic = currentInputConnection
+            kb.pluginStatus = if (ic != null && targetStillValid(ic, t)) {
+                if (out != t.text) replaceTarget(ic, t, out)
+                "✓ $title"
+            } else "✕ $title"
+        }
+    }
+
     override fun runPluginAction(pluginId: String, index: Int) {
         val plugin = PluginRepository.active.firstOrNull { it.id == pluginId } ?: return
         val a = plugin.actions.getOrNull(index) ?: return
@@ -4195,6 +4325,8 @@ class ComposeKeyboardService : InputMethodService(),
                     val t = takeTarget(ic, a.scope)
                     if (t == null) {
                         kb.pluginStatus = tr("Нет текста для «{0}»", tr(a.title))
+                    } else if (a.transform == "singlish") {
+                        convertSinglish(t, tr(a.title))
                     } else {
                         replaceTarget(ic, t, PluginTransforms.apply(a, t.text))
                         kb.pluginStatus = "✓ ${tr(a.title)}"
@@ -4314,6 +4446,7 @@ class ComposeKeyboardService : InputMethodService(),
         val panel = when (id.lowercase()) {
             "emoji" -> ActivePanel.EMOJI
             "clipboard" -> ActivePanel.CLIPBOARD
+            "autofill" -> if (AutofillProviders.supported) ActivePanel.AUTOFILL else ActivePanel.KEYBOARD
             "translate", "translator" -> ActivePanel.TRANSLATE
             "gif" -> ActivePanel.GIF
             "voice" -> ActivePanel.VOICE

@@ -27,6 +27,10 @@
         <intent>
             <action android:name="android.service.textservice.SpellCheckerService" />
         </intent>
+        <!-- название и экран выбранной службы автозаполнения в панели автозаполнения -->
+        <intent>
+            <action android:name="android.service.autofill.AutofillService" />
+        </intent>
     </queries>
 
     <application
@@ -80,6 +84,14 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:noHistory="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- окно Google «Разрешить прочитать это сообщение?» для кода из SMS -->
+        <activity
+            android:name=".SmsCodeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service

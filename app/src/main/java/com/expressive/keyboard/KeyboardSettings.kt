@@ -255,6 +255,8 @@ data class KeyboardSettings(
     val inlineCalculator: Boolean = true,
     /** Пароли и логины от службы автозаполнения — чипами в строке подсказок; выключено — системное меню у поля. */
     val autofillInline: Boolean = true,
+    /** Пришёл код из SMS — кнопка «Вставить код» (через окно согласия Google, без доступа к SMS). */
+    val smsCodeHint: Boolean = true,
     val showMicButton: Boolean = true,
     /** Что делает правая кнопка верхней панели: VOICE (микрофон), EMOJI, CLIPBOARD, TRANSLATE, GIF, UNDO, HIDE. */
     val micAction: String = "VOICE",
@@ -426,7 +428,7 @@ data class KeyboardSettings(
     /** После пробела или апострофа на странице «?123» / «=\<» автоматически возвращаться к буквам. */
     val symbolsReturnToKeyboard: Boolean = false,
     // --- интерфейс ---
-    val appLanguage: String = "SYSTEM",           // SYSTEM | ru | en
+    val appLanguage: String = "SYSTEM",           // SYSTEM | si | en | ru
     val designStyle: String = "EXPRESSIVE",
     /** Сколько выразительных форм: FULL, ACCENTS или NONE (см. ShapeAmount). */
     val shapeAmount: String = ShapeAmount.FULL,
@@ -674,6 +676,7 @@ object KeyboardPrefs {
             crossLanguageOff = (p.getString("cross_language_off", "") ?: "").split(',').filter { it.isNotBlank() }.toSet(),
             inlineCalculator = p.getBoolean("inline_calculator", true),
             autofillInline = p.getBoolean("autofill_inline", true),
+            smsCodeHint = p.getBoolean("sms_code_hint", true),
             showMicButton = p.getBoolean("show_mic_button", true),
             micAction = p.getString("mic_action", "VOICE") ?: "VOICE",
             popupStyle = p.getString("popup_style", "SHAPE") ?: "SHAPE",
@@ -792,7 +795,7 @@ object KeyboardPrefs {
             emojiSizeDp = p.getFloat("emoji_size_dp", 32f).takeIf { it.isFinite() }?.coerceIn(24f, 56f) ?: 32f,
             emojiReturnToKeyboard = p.getBoolean("emoji_return_keyboard", false),
             symbolsReturnToKeyboard = p.getBoolean("symbols_return_keyboard", false),
-            appLanguage = p.getString("app_language", null).let { if (it == "ru" || it == "en") it else "SYSTEM" },
+            appLanguage = p.getString("app_language", null).let { if (it == "ru" || it == "en" || it == "si") it else "SYSTEM" },
             designStyle = p.getString("design_style", "EXPRESSIVE") ?: "EXPRESSIVE",
             shapeAmount = p.getString("shape_amount", ShapeAmount.FULL) ?: ShapeAmount.FULL
         )
@@ -828,7 +831,7 @@ object KeyboardPrefs {
         listOf(
             "show_number_row", "show_key_borders", "key_preview", "key_background", "emoji_return_keyboard", "symbols_return_keyboard", "auto_capitalize", "auto_correct_enabled",
             "double_space_period", "haptics_enabled", "vibrate_on_release", "strong_special_keys", "sound_enabled",
-            "show_hints", "show_header", "round_top_without_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "sinhala_visual", "show_suggestions", "emoji_suggestions", "cross_language", "inline_calculator", "autofill_inline", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations", "open_animation",
+            "show_hints", "show_header", "round_top_without_header", "number_pad", "floating_keyboard", "liquid_glass", "glass_merge", "myanmar_visual", "sinhala_visual", "show_suggestions", "emoji_suggestions", "cross_language", "inline_calculator", "autofill_inline", "sms_code_hint", "enter_hold_send", "show_mic_button", "suggestions_full_width", "show_emoji_key", "show_globe_key", "panel_animations", "open_animation",
             "backspace_swipe", "fast_backspace_repeat", "swipe_down_hide", "clipboard_history", "clipboard_space_after_paste", "clipboard_pinned_top", "clipboard_hide_on_type", "clipboard_quick_paste", "classic_settings_ui", "show_keyboard_preview", "instant_input", "glide_typing", "glide_trail", "swipe_up_hint",
             "space_long_press", "auto_pair", "incognito", "auto_incognito", "dict_auto_download", "punctuation_keys", "smart_punctuation", "static_photo_blur", "dynamic_shadows",
             "system_spellcheck", "edit_bar", "auto_space_punct", "eco_mode", "eco_press", "eco_panels", "eco_blur", "eco_trail", "eco_preview", "eco_haptics", "eco_sound", "eco_suggestions", "dash_merge", "clip_screenshots", "correct_everywhere", "dynamic_zones", "ai_voice_cleanup", "tools_button", "pinned_tools", "landscape_split", "font_style_user", "corner_radius_user", "seasonal_effects"
