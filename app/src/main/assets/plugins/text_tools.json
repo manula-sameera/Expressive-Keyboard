@@ -7,6 +7,7 @@
   "icon": "✨",
   "actions": [
     { "title": "Исправить раскладку", "icon": "@layout_swap", "type": "transform", "transform": "layout_swap", "pinned": true },
+    { "title": "Singlish → සිංහල", "icon": "සිං", "type": "transform", "transform": "singlish", "scope": "selection_or_text", "pinned": true },
     { "title": "Посчитать", "icon": "🧮", "type": "transform", "transform": "calc" },
     { "title": "camelCase", "icon": "🐫", "type": "transform", "transform": "camel" },
     { "title": "snake_case", "icon": "🐍", "type": "transform", "transform": "snake" },

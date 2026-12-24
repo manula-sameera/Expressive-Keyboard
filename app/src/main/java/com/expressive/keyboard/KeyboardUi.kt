@@ -1452,7 +1452,8 @@ private fun KeyGrid(
         else KeyboardLayouts.holdSymbols(baseRows, KeyboardLayouts.rows(lang, 1, false, user = settings.userLayoutMap))
     }
     val upper = shift != ShiftState.OFF && page == 0
-    val glideEnabled = settings.glideTyping && state.glideAllowed && page == 0 && lang.composer == Composer.NONE
+    val glideEnabled = settings.glideTyping && state.glideAllowed && page == 0 &&
+        (lang.composer == Composer.NONE || lang.composer == Composer.SINGLISH)
     val dense = remember(page, rows) { page == 0 && rows.any { r -> r.keys.count { it.type == KeyType.CHARACTER } >= 11 } }
     val hSpace = (if (dense) min(settings.keySpacingDp, 4f) else settings.keySpacingDp).dp
     val wave = if (keyMotion?.byKey == true && animationScope != null) keyMotion.progress(animationScope) else null

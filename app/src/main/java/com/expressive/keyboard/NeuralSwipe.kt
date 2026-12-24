@@ -101,7 +101,7 @@ object NeuralSwipeDecoder {
 
     private class TrieNode {
         var children: HashMap<Char, TrieNode>? = null
-        var words: ArrayList<Pair<String, Float>>? = null // (слово, штраф редкости >= 0)
+        var words: ArrayList<GlideWord>? = null
         var minPrior: Float = Float.MAX_VALUE
     }
 
@@ -111,14 +111,16 @@ object NeuralSwipeDecoder {
 
     private fun getOrBuildTrie(
         cacheKey: String,
-        lexicon: List<Pair<String, Float>>,
+        lexicon: List<GlideWord>,
         aliases: Map<Char, Char>
     ): LexiconTrie {
         synchronized(trieCache) {
             trieCache[cacheKey]?.let { if (it.size == lexicon.size) return it }
         }
         val root = TrieNode()
-        for ((word, prior) in lexicon) {
+        for (entry in lexicon) {
+            val word = entry.keys
+            val prior = entry.prior
             if (word.length < 2) continue
             var node = root
             if (prior < node.minPrior) node.minPrior = prior
@@ -141,8 +143,8 @@ object NeuralSwipeDecoder {
                 addedChars++
             }
             if (addedChars >= 2) {
-                val list = node.words ?: ArrayList<Pair<String, Float>>(2).also { node.words = it }
-                list.add(word to prior)
+                val list = node.words ?: ArrayList<GlideWord>(1).also { node.words = it }
+                list.add(entry)
             }
         }
         val built = LexiconTrie(root, lexicon.size)
@@ -180,7 +182,7 @@ object NeuralSwipeDecoder {
         timesMs: List<Double>?,
         keys: Map<Char, Offset>,
         keyWidth: Float,
-        lexicon: List<Pair<String, Float>>,
+        lexicon: List<GlideWord>,
         langKey: String,
         limit: Int = 3,
         context: ((String) -> Float)? = null
@@ -348,21 +350,18 @@ object NeuralSwipeDecoder {
             val d = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
             return if (d <= 1.6f) 0f else (d - 1.6f) * 1.4f
         }
-        val candidates = ArrayList<Pair<String, Float>>(BEAM_WIDTH * 2)
-        val seen = HashSet<String>(BEAM_WIDTH * 2)
+        // a word with several spellings keeps its best score
+        val scores = HashMap<String, Float>(BEAM_WIDTH * 2)
         for (entry in beam.values) {
             val words = entry.node.words ?: continue
             val acoustic = entry.total()
-            for ((word, prior) in words) {
-                if (!seen.add(word)) continue
-                val ctxBonus = context?.invoke(word) ?: 0f
-                val endPen = anchorPenalty(word.first(), startPt) + anchorPenalty(word.last(), endPt)
-                val finalScore = acoustic - LM_WEIGHT * prior + CONTEXT_WEIGHT * ctxBonus - endPen
-                candidates.add(word to finalScore)
+            for (w in words) {
+                val ctxBonus = context?.invoke(w.word) ?: 0f
+                val endPen = anchorPenalty(w.keys.first(), startPt) + anchorPenalty(w.keys.last(), endPt)
+                val finalScore = acoustic - LM_WEIGHT * w.prior + CONTEXT_WEIGHT * ctxBonus - endPen
+                scores.merge(w.word, finalScore, ::maxOf)
             }
         }
-        if (candidates.isEmpty()) return emptyList()
-        candidates.sortByDescending { it.second }
-        return candidates.take(limit).map { it.first }
+        return scores.entries.sortedByDescending { it.value }.take(limit).map { it.key }
     }
 }

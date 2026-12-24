@@ -446,7 +446,7 @@ internal fun KeyView(
     }
 
     // буквы регистрируются для печати свайпом (по строчной букве — смена регистра не перерегистрирует все клавиши)
-    if (interactive && isChar && label.length == 1 && label[0].isLetter()) {
+    if (interactive && isChar && label.length == 1 && SinhalaGlide.isGlideKey(label[0])) {
         val lower = label.lowercase()
         DisposableEffect(lower, glide, interactive) {
             glide.register(lower, holder)
@@ -746,7 +746,7 @@ internal fun KeyView(
                                 val vars = if (caseChanged) cVariantsFor(keyUpper) else cVariants
                                 val lbl = if (caseChanged) k.shownLabel(keyUpper) else cLabel
                                 val out = if (caseChanged) k.text(keyUpper) else cOutput
-                                val glideOn = letterKey && cGlide && lbl.length == 1 && lbl[0].isLetter()
+                                val glideOn = letterKey && cGlide && lbl.length == 1 && SinhalaGlide.isGlideKey(lbl[0])
                                 // мгновенный ввод: буква/цифра уходит в поле в момент касания
                                 val instant = letterKey && cSettings.instantInput && out.length in 1..2 && out.all { it.isLetterOrDigit() }
                                 var upSymbol = if (letterKey && cSettings.swipeUpHint && cHintVisible) {

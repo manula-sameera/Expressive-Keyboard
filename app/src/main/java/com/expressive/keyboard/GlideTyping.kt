@@ -59,7 +59,7 @@ class GlideController {
         val widths = ArrayList<Int>()
         for ((label, h) in keys) {
             val c = h.coords ?: continue
-            if (label.length != 1 || !label[0].isLetter()) continue
+            if (label.length != 1 || !SinhalaGlide.isGlideKey(label[0])) continue
             val p = layer.safePositionOf(c) ?: continue
             map[label[0]] = Offset(p.x + c.size.width / 2f, p.y + c.size.height / 2f)
             widths += c.size.width
@@ -191,7 +191,7 @@ object GlideDecoder {
         path: List<Offset>,
         keys: Map<Char, Offset>,
         keyW: Float,
-        lexicon: List<Pair<String, Float>>,
+        lexicon: List<GlideWord>,
         limit: Int = 3,
         context: ((String) -> Float)? = null
     ): List<String> {
@@ -215,7 +215,8 @@ object GlideDecoder {
         val dp = FloatArray(m)
         val pref = FloatArray(m)
         val scored = ArrayList<Pair<String, Float>>()
-        for ((word, prior) in lexicon) {
+        for (entry in lexicon) {
+            val word = entry.keys
             if (word.length < 2) continue
             val f = norm[word[0]] ?: ALIASES[word[0]]?.let { norm[it] } ?: continue
             if (d2(f, start) > r2) continue
@@ -273,11 +274,12 @@ object GlideDecoder {
             var sum = 0f
             for (i in 0 until SHAPE_N) sum += (shapePts[i] - ip[i]).getDistance()
             val shape = sum / SHAPE_N
-            val score = align + P.shape * shape + P.corner * turn + P.length * ratio * ratio + P.lm * prior - (context?.invoke(word) ?: 0f)
-            scored += word to score
+            val score = align + P.shape * shape + P.corner * turn + P.length * ratio * ratio + P.lm * entry.prior - (context?.invoke(entry.word) ?: 0f)
+            scored += entry.word to score
         }
         scored.sortBy { it.second }
-        return scored.take(limit).map { it.first }
+        // a word with several spellings is one answer
+        return scored.asSequence().map { it.first }.distinct().take(limit).toList()
     }
 
     private const val SHAPE_N = 24

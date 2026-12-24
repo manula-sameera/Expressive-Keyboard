@@ -24,7 +24,7 @@ class GlideEval {
     }
 
     /** Росчерк: точки у букв с разбросом, сглаженные (срезанные углы), с неравномерной скоростью. */
-    private fun gesture(word: String, keys: Map<Char, Offset>, r: Random, noise: Float, smooth: Int): List<Offset> {
+    internal fun gesture(word: String, keys: Map<Char, Offset>, r: Random, noise: Float, smooth: Int): List<Offset> {
         val anchors = ArrayList<Offset>()
         for (c in word) {
             val k = keys[c] ?: return emptyList()
@@ -63,7 +63,7 @@ class GlideEval {
         return out
     }
 
-    private fun accuracy(lexicon: List<Pair<String, Float>>, keys: Map<Char, Offset>, words: List<String>, noise: Float, smooth: Int, n: Int, seed: Int): Double {
+    private fun accuracy(lexicon: List<GlideWord>, keys: Map<Char, Offset>, words: List<String>, noise: Float, smooth: Int, n: Int, seed: Int): Double {
         val r = Random(seed)
         val pool = words.take(20_000).filter { w -> w.length >= 2 && w.all { keys.containsKey(it) } }
         val weights = DoubleArray(pool.size) { 1.0 / (it + 30.0) }

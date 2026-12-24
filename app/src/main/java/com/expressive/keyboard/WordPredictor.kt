@@ -221,7 +221,7 @@ object WordPredictorEngine {
     @Volatile private var appContext: Context? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + BackgroundErrors)
     private var saveJob: Job? = null
-    private val glideCache = ConcurrentHashMap<String, List<Pair<String, Float>>>()
+    private val glideCache = ConcurrentHashMap<String, List<GlideWord>>()
     private val neuralContextLocal = ThreadLocal<String>()
     private val neuralScorerLocal = ThreadLocal<((String) -> Float)?>()
     private val useNeuralInContextLocal = ThreadLocal<Boolean>()
@@ -839,16 +839,29 @@ object WordPredictorEngine {
     }
 
     /** Старые ключи без языка ("слово") получают язык по алфавиту. */
+    /** «si-singlish:ගෙදර» и «si-smart:ගෙදර» → «si:ගෙදර» (см. [KeyboardLanguage.learnId]). */
+    internal fun sharedKey(key: String): String {
+        val id = key.substringBefore(':')
+        return if (id == "si-singlish" || id == "si-smart") "si:" + key.substring(id.length + 1) else key
+    }
+
+    private fun dropGlide(code: String) {
+        glideCache.keys.removeAll { it == code || it.startsWith("$code/") }
+    }
+
     private fun parseInto(raw: String?, target: ConcurrentHashMap<String, Int>) {
         if (raw.isNullOrBlank()) return
         runCatching {
             val json = JSONObject(raw)
             val keys = json.keys()
+            val read = HashMap<String, Int>()
             while (keys.hasNext()) {
                 val k = keys.next()
                 val key = if (':' in k) k else (if (k.firstOrNull()?.let(::isCyrillic) == true) "ru:" else "en:") + k
-                target[key] = json.optInt(k, 1)
+                // раньше у каждой сингальской раскладки были свои слова — складываем их в общие
+                read.merge(sharedKey(key), json.optInt(k, 1), Int::plus)
             }
+            target.putAll(read)
         }
     }
 
@@ -928,7 +941,7 @@ object WordPredictorEngine {
                     dict.names = previous.names
                 }
                 dicts[code] = dict
-                glideCache.remove(code)
+                dropGlide(code)
                 SinglishInput.clearCache()
                 if (lite) liteCodes.add(code) else liteCodes.remove(code)
                 withContext(Dispatchers.Main) { onDictionaryLoaded?.invoke() }
@@ -964,7 +977,7 @@ object WordPredictorEngine {
             it.trigrams = trigrams
             it.names = names
         }
-        glideCache.remove(code)
+        dropGlide(code)
     }
 
     private const val KEY_MY_WORDS = "my_words"
@@ -1218,7 +1231,7 @@ object WordPredictorEngine {
         val list = all.remove(code) ?: return
         writeMyWords(app, all)
         // слово могли выучить под любым языком с этим словарём
-        val ids = Languages.all.filter { (it.dict ?: it.id) == code }.map { it.id }.ifEmpty { listOf(lang.id) }
+        val ids = Languages.all.filter { (it.dict ?: it.id) == code }.map { it.learnId }.distinct().ifEmpty { listOf(lang.learnId) }
         list.forEach { w -> ids.forEach { id -> userWords.remove("$id:${w.lowercase()}") } }
         scheduleSave(500L)
         invalidate(code, sameFiles = true)
@@ -1243,7 +1256,7 @@ object WordPredictorEngine {
      */
     fun invalidate(code: String, sameFiles: Boolean = false) {
         if (sameFiles) reuseExtras.add(code) else reuseExtras.remove(code)
-        glideCache.remove(code)
+        dropGlide(code)
         typoLike.clear()
         val ctx = appContext
         val lang = Languages.all.firstOrNull { (it.dict ?: it.id) == code }
@@ -1285,13 +1298,20 @@ object WordPredictorEngine {
         }
     }
 
+    /** Singlish text → Sinhala (the "Singlish to Sinhala" text tool). Slow for long text: call off the main thread. */
+    fun convertSinglish(text: String): String {
+        val si = Languages.original("si-singlish") ?: return text
+        val en = dictFor(KeyboardLanguage.EN)
+        return SinglishText.convert(text, singlishLexicon(si)) { w -> en?.rankOf(w) ?: -1 }
+    }
+
     /** Самые частые слова, начинающиеся с [prefix] (для Singlish, где префикс уже переведён в сингальский). */
     fun completionsFor(lang: KeyboardLanguage, prefix: String, limit: Int): List<String> = completions(prefix, lang, limit)
 
     /** Есть ли полноценный словарь (а не только пара сотен слов-затравок). */
     fun hasDictionary(lang: KeyboardLanguage): Boolean = (dicts[lang.dict ?: lang.id]?.size ?: 0) >= 3000
 
-    private fun uKey(lang: KeyboardLanguage, w: String) = "${lang.id}:$w"
+    private fun uKey(lang: KeyboardLanguage, w: String) = "${lang.learnId}:$w"
 
     /**
      * Буква или огласовка — то, что набирается клавишей и может быть опечаткой. Сингальские ා ි ් ෙ —
@@ -1317,11 +1337,11 @@ object WordPredictorEngine {
         userWords[k] = (userWords[k] ?: 0) + boost
         val p = previous.trim().lowercase()
         if (p.isNotEmpty() && p.all(::isWordChar)) {
-            val key = "${lang.id}:$p|$w"
+            val key = "${lang.learnId}:$p|$w"
             userBigrams[key] = (userBigrams[key] ?: 0) + 1
             val p2 = previous2.trim().lowercase()
             if (p2.isNotEmpty() && p2.all(::isWordChar)) {
-                val tKey = "${lang.id}:$p2|$p|$w"
+                val tKey = "${lang.learnId}:$p2|$p|$w"
                 userTrigrams[tKey] = (userTrigrams[tKey] ?: 0) + 1
             }
         }
@@ -1333,8 +1353,8 @@ object WordPredictorEngine {
         val w = word.trim().lowercase()
         userWords.remove(uKey(lang, w))
         val suffix = "|$w"
-        userBigrams.keys.filter { it.startsWith("${lang.id}:") && it.endsWith(suffix) }.forEach { userBigrams.remove(it) }
-        userTrigrams.keys.filter { it.startsWith("${lang.id}:") && it.endsWith(suffix) }.forEach { userTrigrams.remove(it) }
+        userBigrams.keys.filter { it.startsWith("${lang.learnId}:") && it.endsWith(suffix) }.forEach { userBigrams.remove(it) }
+        userTrigrams.keys.filter { it.startsWith("${lang.learnId}:") && it.endsWith(suffix) }.forEach { userTrigrams.remove(it) }
         // долгое нажатие на эмодзи в подсказках — забыть и его
         userBigrams.keys.filter { it.startsWith("$EMOJI_LANG:") && it.endsWith(suffix) }.forEach { userBigrams.remove(it) }
         scheduleSave(500L)
@@ -1440,7 +1460,7 @@ object WordPredictorEngine {
     }
 
     /** В одной правке (другая буква, лишняя/пропущенная буква, перестановка) от частого слова словаря. */
-    private fun looksLikeTypo(lang: KeyboardLanguage, lower: String): Boolean = typoLike.getOrPut(uKey(lang, lower)) {
+    private fun looksLikeTypo(lang: KeyboardLanguage, lower: String): Boolean = typoLike.getOrPut("${lang.id}:$lower") {
         val d = dictFor(lang) ?: return@getOrPut false
         if (lower.length < 3 || d.rankOf(lower) in 0 until 20_000) return@getOrPut false
         fun frequent(w: String) = d.rank[w]?.let { it < 15_000 } == true
@@ -1469,17 +1489,27 @@ object WordPredictorEngine {
     }
 
     /** Словарь для печати свайпом: слово → штраф за редкость (раньше в словаре и чаще набрано — меньше). */
-    fun glideLexicon(lang: KeyboardLanguage): List<Pair<String, Float>> {
+    fun glideLexicon(lang: KeyboardLanguage): List<GlideWord> {
         val code = lang.dict ?: lang.id
-        val base = glideCache[code] ?: run {
+        val spell = glideSpelling(lang)
+        // у раскладок одного сингальского словаря разные пути по клавишам
+        val cacheKey = if (spell == null) code else "$code/${lang.id}/${lang.rows.hashCode()}"
+        val base = glideCache[cacheKey] ?: run {
             val d = dictFor(lang)
-            val list = ArrayList<Pair<String, Float>>()
+            val list = ArrayList<GlideWord>()
+            fun add(w: String, prior: Float, allSpellings: Boolean = true) {
+                if (spell == null) list += GlideWord(w, prior)
+                else for ((keys, penalty) in spell(w)) if (allSpellings || penalty == 0f) list += GlideWord(w, prior + penalty, keys)
+            }
             if (d != null) {
                 for (i in 0 until min(d.size, 60_000)) {
                     val w = d.words[i]
-                    if (w.length >= 2 && w.all { it.isLetter() || it == '\'' || it == '-' }) list += w to kotlin.math.ln(1f + i / 20f)
+                    if (w.length >= 2 && isGlideWord(w, spell != null)) {
+                        // редкие слова — только с обычным написанием: словарь свайпа вдвое меньше в памяти
+                        add(w, kotlin.math.ln(1f + i / 20f), i < 15_000)
+                    }
                 }
-                glideCache[code] = list
+                glideCache[cacheKey] = list
             } else {
                 // Пока словарь догружается в фоне, отдаём базовый набор слов, чтобы свайп сработал сразу.
                 val seed = when (code) {
@@ -1488,23 +1518,51 @@ object WordPredictorEngine {
                     else -> ""
                 }
                 seed.split(' ').forEachIndexed { idx, w ->
-                    if (w.length >= 2) list += w to kotlin.math.ln(1f + idx / 10f)
+                    if (w.length >= 2) add(w, kotlin.math.ln(1f + idx / 10f))
                 }
             }
             list
         }
-        val prefix = "${lang.id}:"
-        val out = LinkedHashMap<String, Float>(base.size + 64)
-        for ((w, p) in base) out[w] = p
+        val prefix = "${lang.learnId}:"
+        val own = HashMap<String, Float>()
         for ((k, n) in userWords) {
             if (!k.startsWith(prefix)) continue
             val w = k.substring(prefix.length)
-            if (w.length < 2 || !w.all { it.isLetter() || it == '\'' || it == '-' } || (n < LEARNED && w !in out)) continue
+            if (w.length < 2 || !isGlideWord(w, spell != null) || (n < LEARNED && dictFor(lang)?.rank?.containsKey(w) != true)) continue
             // выученное слово — как одно из пары сотен самых частых, и тем частотнее, чем чаще набрано
-            val pen = max(0f, 3f - kotlin.math.ln(1f + n))
-            out[w] = min(out[w] ?: Float.MAX_VALUE, pen)
+            own[w] = max(0f, 3f - kotlin.math.ln(1f + n))
         }
-        return out.toList()
+        if (own.isEmpty()) return base
+        val out = ArrayList<GlideWord>(base.size + own.size)
+        val seen = HashSet<String>()
+        for (g in base) {
+            val pen = own[g.word]
+            if (pen == null) out += g
+            else {
+                seen += g.word
+                out += if (pen < g.prior) GlideWord(g.word, pen, g.keys) else g
+            }
+        }
+        for ((w, pen) in own) {
+            if (w in seen) continue
+            if (spell == null) out += GlideWord(w, pen)
+            else for ((keys, penalty) in spell(w)) out += GlideWord(w, pen + penalty, keys)
+        }
+        return out
+    }
+
+    /** Сингальские огласовки — не буквы для isLetter(), но на сингальских раскладках свайп проходит и по ним. */
+    private fun isGlideWord(w: String, sinhala: Boolean) =
+        w.all { it.isLetter() || it == '\'' || it == '-' || (sinhala && (SinhalaGlide.isSinhalaSign(it) || it == '\u200D')) }
+
+    /** Как слово проходит по клавишам, если это не его собственные буквы; null — по буквам. */
+    private fun glideSpelling(lang: KeyboardLanguage): ((String) -> List<Pair<String, Float>>)? = when {
+        lang.composer == Composer.SINGLISH -> SinhalaGlide::singlish
+        lang.isWijesekara -> {
+            val keyOf = SinhalaGlide.keyOf(lang);
+            { w -> SinhalaGlide.wijesekara(w, keyOf).map { it to 0f } }
+        }
+        else -> null
     }
 
     /** Слово знакомо: есть в словаре любого загруженного языка с тем же алфавитом или набрано вами хотя бы дважды. */
@@ -1722,11 +1780,11 @@ object WordPredictorEngine {
     private fun contextBonus(lang: KeyboardLanguage, prev: String, w: String): Float {
         if (prev.isEmpty()) return 0f
         var bonus = 0f
-        val n = userBigrams["${lang.id}:$prev|$w"] ?: 0
+        val n = userBigrams["${lang.learnId}:$prev|$w"] ?: 0
         if (n > 0) bonus += min(2.6f, 0.95f + 0.6f * kotlin.math.ln(1f + n))
         val p2 = prev2Local.get().orEmpty()
         if (p2.isNotEmpty()) {
-            val tn = userTrigrams["${lang.id}:$p2|$prev|$w"] ?: 0
+            val tn = userTrigrams["${lang.learnId}:$p2|$prev|$w"] ?: 0
             if (tn > 0) bonus += min(3.4f, 1.4f + 0.8f * kotlin.math.ln(1f + tn))
         }
         val curatedTri = if (p2.isNotEmpty()) when (lang.baseId) {
@@ -1799,7 +1857,7 @@ object WordPredictorEngine {
             }
             i++
         }
-        val prefixKey = "${lang.id}:$p"
+        val prefixKey = "${lang.learnId}:$p"
         var checked = 0
         for ((k, n) in userWords) {
             if (checked++ and 255 == 0) checkActive?.invoke()
@@ -2086,7 +2144,7 @@ object WordPredictorEngine {
         // уверенное исправление — его не отменяет системная проверка (включая явные 1-буквенные
         // опечатки в частых словах вроде «дривет» → «привет», которые MIUI/HyperOS spellchecker иногда пропускает)
         val clearWinner = second == null || second.score - best.score >= 1.5f
-        confident[uKey(lang, lower)] = clearWinner && (
+        confident["${lang.id}:$lower"] = clearWinner && (
             keep - best.score >= 3f ||
                 (len >= 4 && best.rank < 3000 && keep - best.score >= 0.35f)
             )
@@ -2206,7 +2264,7 @@ object WordPredictorEngine {
      */
     private fun realWordFix(lower: String, lang: KeyboardLanguage, strength: String, prev: String, touches: List<KeyTouch?>?): String? {
         if (strength != "NORMAL" || prev.isEmpty() || lower.length < 3 || touches == null || touches.none { it != null }) return null
-        if (!lang.autoCorrect || userCount(lang, lower) > 0 || isPersonal(lang, lower) || userBigrams.containsKey("${lang.id}:$prev|$lower")) return null
+        if (!lang.autoCorrect || userCount(lang, lower) > 0 || isPersonal(lang, lower) || userBigrams.containsKey("${lang.learnId}:$prev|$lower")) return null
         val d = dictFor(lang) ?: return null
         if (d.rankOf(lower) in 0 until Typo.realWordMinRank) return null
         val p2 = prev2Local.get().orEmpty()
@@ -2392,7 +2450,7 @@ object WordPredictorEngine {
         if ((systemMisses[lang.id]?.size ?: 0) >= 3) return own
         if ((systemFalsePositives[lang.id]?.size ?: 0) >= 3) return own
         if (!sys.typo) {
-            if (own != null && confident[uKey(lang, lower)] == true) {
+            if (own != null && confident["${lang.id}:$lower"] == true) {
                 systemMisses.getOrPut(lang.id) { ConcurrentHashMap.newKeySet() } += lower
                 return own
             }
@@ -2428,7 +2486,7 @@ object WordPredictorEngine {
     private fun completions(lower: String, lang: KeyboardLanguage, limit: Int, prev: String = ""): List<String> {
         val scored = HashMap<String, Float>()
         val useDiacriticFolding = lang.accents.isNotEmpty()
-        val langPrefix = "${lang.id}:"
+        val langPrefix = "${lang.learnId}:"
         val prefix = "$langPrefix$lower"
         for ((k, n) in userWords) {
             if (!k.startsWith(langPrefix)) continue
@@ -2683,7 +2741,7 @@ object WordPredictorEngine {
         val set = LinkedHashSet<String>()
         val d = dictFor(lang)
         if (prev.isNotEmpty()) {
-            val prefix = "${lang.id}:$prev|"
+            val prefix = "${lang.learnId}:$prev|"
             val p2 = prev2Local.get().orEmpty()
             val scored = LinkedHashMap<String, Float>()
             fun addScore(raw: String, pts: Float) {
@@ -2693,7 +2751,7 @@ object WordPredictorEngine {
             }
             // личные тройки пользователя: самые точные персональные фразы
             if (p2.isNotEmpty()) {
-                val triPrefix = "${lang.id}:$p2|$prev|"
+                val triPrefix = "${lang.learnId}:$p2|$prev|"
                 userTrigrams.entries.asSequence()
                     .filter { it.key.startsWith(triPrefix) }
                     .sortedByDescending { it.value }
@@ -2716,7 +2774,7 @@ object WordPredictorEngine {
                 }
             // свои связки на других языках (набраны хотя бы дважды): «morning» → «සුදූ» подсказывается и на
             // английской раскладке — смешанные фразы набирают, не переключая язык ради одной подсказки
-            val ownLang = "${lang.id}:"
+            val ownLang = "${lang.learnId}:"
             val after = "$prev|"
             userBigrams.entries.asSequence()
                 .filter { e ->

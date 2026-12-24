@@ -64,6 +64,9 @@ class KeyboardLanguage(
     /** Язык правил и словаря: все английские варианты ведут себя как "en". */
     val baseId: String get() = if (dict == "en") "en" else id
 
+    /** Под каким языком хранятся выученные слова: у всех сингальских раскладок они общие. */
+    val learnId: String get() = if (dict == "si") "si" else id
+
     override fun equals(other: Any?): Boolean = other is KeyboardLanguage && other.id == id && other.fromPlugin == fromPlugin
     override fun hashCode(): Int = id.hashCode()
     override fun toString(): String = id
@@ -81,7 +84,7 @@ class KeyboardLanguage(
         if (t.endsWith(")") && " (" in t) return t.substringAfterLast(" (").dropLast(1)
         // «Английский» без скобок: раскладку называет страна из локали (США, Индия…)
         val country = runCatching {
-            java.util.Locale.forLanguageTag(locale).getDisplayCountry(if (I18n.isEnglish) java.util.Locale.ENGLISH else java.util.Locale.forLanguageTag("ru"))
+            java.util.Locale.forLanguageTag(locale).getDisplayCountry(if (I18n.isEnglish) I18n.nameLocale else java.util.Locale.forLanguageTag("ru"))
         }.getOrNull()
         return country?.takeIf { it.isNotBlank() } ?: tr("Стандартная")
     }
@@ -89,15 +92,15 @@ class KeyboardLanguage(
     /** Название для настроек на языке интерфейса: по-русски из описания, по-английски — из системы. */
     fun displayTitle(): String {
         if (!I18n.isEnglish) return title
-        val name = runCatching { java.util.Locale.forLanguageTag(locale).getDisplayName(java.util.Locale.ENGLISH) }.getOrNull()
+        val name = runCatching { java.util.Locale.forLanguageTag(locale).getDisplayName(I18n.nameLocale) }.getOrNull()
         return when (composer) {
             Composer.PINYIN -> "Chinese ${if (id == "zh-tw") "Traditional " else ""}(Pinyin)"
             Composer.KANA -> "Japanese (Romaji → Kana)"
             Composer.TELEX -> "Vietnamese (Telex)"
             Composer.ETHIOPIC -> if (id == "ti") "Tigrinya" else "Amharic"
             Composer.BANGLA_PHONETIC -> "Bangla (Phonetic)"
-            Composer.SINGLISH -> "Sinhala (Singlish)"
-            else -> if (layoutName != null) "${java.util.Locale.forLanguageTag(groupKey).getDisplayLanguage(java.util.Locale.ENGLISH)} (${tr(layoutName)})"
+            Composer.SINGLISH -> if (I18n.lang == "si") "සිංහල (Singlish)" else "Sinhala (Singlish)"
+            else -> if (layoutName != null) "${java.util.Locale.forLanguageTag(groupKey).getDisplayLanguage(I18n.nameLocale)} (${tr(layoutName)})"
             else name?.takeIf { it.isNotBlank() && it != locale } ?: title
         }
     }
@@ -570,7 +573,7 @@ object Languages {
     fun groupTitle(groupKey: String): String {
         val first = all.firstOrNull { it.groupKey == groupKey } ?: return groupKey
         if (!I18n.isEnglish) return first.title.substringBefore(" (")
-        return runCatching { java.util.Locale.forLanguageTag(groupKey).getDisplayLanguage(java.util.Locale.ENGLISH) }.getOrNull()
+        return runCatching { java.util.Locale.forLanguageTag(groupKey).getDisplayLanguage(I18n.nameLocale) }.getOrNull()
             ?.takeIf { it.isNotBlank() && it != groupKey } ?: first.displayTitle().substringBefore(" (")
     }
 

@@ -215,7 +215,10 @@ object SinglishInput {
         for (h in finals) {
             val r = lex.rank(h.text)
             if (r < 0) continue
-            val s = h.cost * 3.0 + kotlin.math.ln(r + 2.0) / kotlin.math.ln(2.0) - lex.contextBonus(h.text)
+            // a final "a" is ා as often as not (yanawa → යනවා, amma → අම්මා): here frequency decides, not the default reading
+            val finalAa = raw.endsWith('a') && !raw.endsWith("aa") && h.text.endsWith('ා')
+            val cost = if (finalAa) maxOf(0, h.cost - 1) else h.cost
+            val s = cost * 3.0 + kotlin.math.ln(r + 2.0) / kotlin.math.ln(2.0) - lex.contextBonus(h.text)
             if (s < (scored[h.text] ?: Double.MAX_VALUE)) scored[h.text] = s
         }
         val words = scored.entries.sortedBy { it.value }.map { it.key }
