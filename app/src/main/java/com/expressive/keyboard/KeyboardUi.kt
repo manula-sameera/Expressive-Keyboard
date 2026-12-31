@@ -1136,6 +1136,7 @@ internal fun KeyboardScreen(
                 ActivePanel.TRANSLATE,
                 ActivePanel.EMOJI_SEARCH,
                 ActivePanel.GIF_SEARCH,
+                ActivePanel.GRAMMAR,
                 ActivePanel.AI_WRITE,
                 ActivePanel.AI_PROMPT,
                 ActivePanel.SCRIPT_INPUT -> panel
@@ -1171,6 +1172,7 @@ internal fun KeyboardScreen(
                         ActivePanel.TRANSLATE -> TranslatorBar(state, actions, settings, palette, font)
                         ActivePanel.EMOJI_SEARCH -> EmojiSearchBar(state, actions, settings, palette, font)
                         ActivePanel.GIF_SEARCH -> GifSearchBar(state, actions, palette, font)
+                        ActivePanel.GRAMMAR -> GrammarBar(state, actions, palette, font)
                         ActivePanel.AI_WRITE, ActivePanel.AI_PROMPT -> AiWriteBar(state, actions, palette, font)
                         ActivePanel.SCRIPT_INPUT -> ScriptInputBar(actions, palette, font)
                         else -> Unit

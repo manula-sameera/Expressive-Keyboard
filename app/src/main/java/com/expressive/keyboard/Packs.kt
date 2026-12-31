@@ -40,6 +40,8 @@ object Packs {
     const val AI_MODEL = "ai-model"
     /** Нейросеть sinhala-bert-small — сингальский. */
     const val AI_MODEL_SI = "ai-model-si"
+    /** Исправление английской грамматики (Grammar.kt). */
+    const val AI_GRAMMAR_EN = "ai-grammar-en"
     /** Движок ONNX Runtime под архитектуру телефона, или null, если для неё набора нет. */
     fun aiEngine(context: Context): String? =
         android.os.Build.SUPPORTED_ABIS.map { "ai-engine-$it" }.firstOrNull { pack(context, it) != null }
@@ -47,8 +49,9 @@ object Packs {
     fun aiPacks(context: Context, langs: List<KeyboardLanguage>): List<String> =
         NeuralLM.modelPacks(langs) + listOfNotNull(aiEngine(context))
 
-    /** Все наборы нейросети, какие есть на телефоне, — чтобы удалить их при выключении. */
-    fun allAiPacks(context: Context): List<String> = NeuralLM.allModelPacks() + listOfNotNull(aiEngine(context))
+    /** Все наборы нейросетевых подсказок — чтобы удалить их при выключении. Движок нужен и грамматике. */
+    fun allAiPacks(context: Context): List<String> =
+        NeuralLM.allModelPacks() + listOfNotNull(aiEngine(context).takeIf { !isInstalled(context, AI_GRAMMAR_EN) })
 
     /** Меняется после установки или удаления набора: экраны и словари перечитывают данные. */
     var version by mutableIntStateOf(0)
@@ -116,7 +119,7 @@ object Packs {
         val tmpDir = File(dir(app), "$id.unpack")
         val result = runCatching {
             dir(app).mkdirs()
-            download(p, tmpZip) { done -> progress = progress + (id to (done.toFloat() / p.size.coerceAtLeast(1)).coerceIn(0f, 1f)) }
+            if (!bundled(app, p, tmpZip)) download(p, tmpZip) { done -> progress = progress + (id to (done.toFloat() / p.size.coerceAtLeast(1)).coerceIn(0f, 1f)) }
             tmpDir.deleteRecursively()
             unzip(tmpZip, tmpDir)
             // модели и библиотеки нейросети читаются напрямую с диска — распаковываем их XZ сразу
@@ -156,6 +159,7 @@ object Packs {
             id.startsWith("emoji-") -> File(root(app), "emoji/" + id.removePrefix("emoji-")).deleteRecursively()
             id == AI_MODEL -> listOf("rubert_tiny2_mlm_int8.onnx", "rubert_tiny2_vocab.txt").forEach { File(root(app), "ml/$it").delete() }
             id == AI_MODEL_SI -> listOf("sinhala_bert_small_int8.onnx", "sinhala_bert_small_vocab.txt").forEach { File(root(app), "ml/$it").delete() }
+            id == AI_GRAMMAR_EN -> Grammar.FILES.forEach { File(root(app), "ml/$it").delete() }
             id.startsWith("ai-engine-") -> File(root(app), "ml/lib/" + id.removePrefix("ai-engine-")).deleteRecursively()
         }
         scope.launch { onInstalled(app, id) }
@@ -171,7 +175,20 @@ object Packs {
             id == SWIPE_NET -> NeuralSwipeDecoder.ensureLoaded(app)
             id == AI_MODEL || id == AI_MODEL_SI || id.startsWith("ai-engine-") -> NeuralLM.ensureLoaded(app)
         }
-        withContext(Dispatchers.Main) { version++ }
+        if (id == AI_GRAMMAR_EN) Grammar.unload()
+        withContext(Dispatchers.Main) {
+            version++
+            Grammar.refresh(app)
+        }
+    }
+
+    /** Набор лежит в самом APK — только в пробных сборках (-PbundlePacks=…), пока он не выложен. */
+    private fun bundled(app: Context, p: Pack, out: File): Boolean {
+        val input = runCatching { app.assets.open("packs/${p.file}") }.getOrNull() ?: return false
+        val md = MessageDigest.getInstance("SHA-256")
+        java.security.DigestInputStream(input, md).use { i -> out.outputStream().use { i.copyTo(it, 1 shl 16) } }
+        if (md.digest().joinToString("") { "%02x".format(it) } != p.sha256) throw IllegalStateException(tr("Файл повреждён"))
+        return true
     }
 
     private fun download(p: Pack, out: File, onProgress: (Long) -> Unit) {

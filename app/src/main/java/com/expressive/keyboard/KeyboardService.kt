@@ -504,6 +504,7 @@ class ComposeKeyboardService : InputMethodService(),
             Runtime.getRuntime().availableProcessors() <= 4
         NeuralSwipeDecoder.ensureLoaded(this)
         NeuralLM.ensureLoaded(this)
+        Grammar.refresh(this)
         EmojiCatalog.warmUp(this)
         EmojiRecents.load(this)
         IconStore.ensureLoaded(this)
@@ -1115,6 +1116,7 @@ class ComposeKeyboardService : InputMethodService(),
         if (uiHidden || low) {
             ThemeAssets.clearCache()
             NeuralLM.trimMemory(aggressive = critical || (hidden && (background || low)))
+            if (hidden || critical) Grammar.unload()
         }
         if (critical || (hidden && background)) {
             NeuralSwipeDecoder.trimMemory()
@@ -3810,6 +3812,7 @@ class ComposeKeyboardService : InputMethodService(),
             currentInputConnection?.let { finishComposing(it) }
         }
         kb.panel = next
+        if (next == ActivePanel.GRAMMAR) checkGrammar() else if (old == ActivePanel.GRAMMAR) resetGrammar()
         if (next == ActivePanel.CLIPBOARD && !settings.incognito && !flags.isPassword) {
             val generation = inputGeneration
             clipboardPanelRetryJob = serviceScope.launch {
@@ -4426,6 +4429,7 @@ class ComposeKeyboardService : InputMethodService(),
 
     /** Пользователь продолжил печатать или закрыл клавиатуру — отменять правку ИИ уже нечего. */
     private fun clearAiUndo() {
+        resetGrammar()
         if (kb.aiReplyChoices.isNotEmpty()) kb.aiReplyChoices = emptyList()
         if (aiBackup == null && !kb.aiCanUndo) return
         aiBackup = null
@@ -4484,6 +4488,113 @@ class ComposeKeyboardService : InputMethodService(),
                 aiRun(AiTask.CUSTOM, instruction)
             }
             else -> aiRun(AiTask.from(id), "")
+        }
+    }
+
+    // ------------------------------------------------------------------ грамматика (Grammar.kt)
+
+    private var grammarJob: Job? = null
+    /** Текст, в котором найдены [grammarEdits]; после каждого исправления — уже исправленный. */
+    private var grammarTarget: TextTarget? = null
+    private var grammarEdits: List<GrammarEdit> = emptyList()
+
+    private fun resetGrammar() {
+        grammarJob?.cancel()
+        grammarJob = null
+        grammarTarget = null
+        grammarEdits = emptyList()
+        if (kb.grammarStage != GrammarStage.IDLE) kb.grammarStage = GrammarStage.IDLE
+        if (kb.grammarItems.isNotEmpty()) kb.grammarItems = emptyList()
+    }
+
+    private fun showGrammar(stage: GrammarStage, message: String = "") {
+        val text = grammarTarget?.text.orEmpty()
+        kb.grammarItems = if (stage == GrammarStage.RESULTS) grammarEdits.map { Grammar.describe(text, it) } else emptyList()
+        kb.grammarError = message
+        kb.grammarStage = stage
+    }
+
+    private fun checkGrammar() {
+        resetGrammar()
+        if (!Grammar.installed || flags.isPassword) return
+        val ic = currentInputConnection ?: return
+        val t = runCatching { takeTarget(ic, "selection_or_text") }.getOrNull()
+        when {
+            t == null || t.text.isBlank() -> return showGrammar(GrammarStage.ERROR, tr("Нет текста для исправления"))
+            t.text.length > Grammar.MAX_CHARS -> return showGrammar(GrammarStage.ERROR, tr("Текст слишком длинный — выделите часть"))
+        }
+        val write = PendingEditorWrite(inputGeneration, ic)
+        showGrammar(GrammarStage.CHECKING)
+        grammarJob = serviceScope.launch {
+            val r = try {
+                Result.success(Grammar.check(this@ComposeKeyboardService, t!!.text))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.w("ExpressiveKeyboard", "grammar check failed", e)
+                Result.failure(e)
+            }
+            if (resumeEditor(write) == null) return@launch resetGrammar()
+            r.onSuccess { edits ->
+                grammarTarget = t
+                grammarEdits = edits
+                showGrammar(if (edits.isEmpty()) GrammarStage.CLEAN else GrammarStage.RESULTS)
+            }.onFailure { showGrammar(GrammarStage.ERROR, (it as? IllegalStateException)?.message ?: tr("Не удалось проверить текст")) }
+        }
+    }
+
+    /** Применить выбранные исправления; остальные остаются в списке со сдвинутыми местами. */
+    private fun applyGrammar(chosen: List<GrammarEdit>) {
+        val t = grammarTarget ?: return
+        val ic = currentInputConnection ?: return
+        finishComposing(ic)
+        if (!targetStillValid(ic, t)) {
+            Toast.makeText(this, tr("Текст изменился — нажмите ещё раз"), Toast.LENGTH_SHORT).show()
+            resetGrammar()
+            return
+        }
+        val out = GrammarCorrector.apply(t.text, chosen)
+        val original = aiBackup?.takeIf { it.first == t.text }?.second ?: t.text
+        val rest = GrammarCorrector.remaining(grammarEdits, chosen)
+        replaceTarget(ic, t, out)
+        aiBackup = out to original
+        kb.aiCanUndo = true
+        // курсор теперь после текста: и выделение, и всё поле дальше заменяются как текст перед курсором
+        grammarTarget = TextTarget(out, false, out, "", "")
+        grammarEdits = rest
+        showGrammar(if (rest.isEmpty()) GrammarStage.CLEAN else GrammarStage.RESULTS)
+    }
+
+    override fun grammarTool(id: String) {
+        when {
+            id == "check" -> {
+                HapticsEngine.keyPress(this, inputView, settings, false)
+                checkGrammar()
+            }
+            id == "download" -> serviceScope.launch {
+                Grammar.download(this@ComposeKeyboardService).onSuccess {
+                    if (kb.panel == ActivePanel.GRAMMAR && kb.windowVisible) checkGrammar()
+                }.onFailure {
+                    Toast.makeText(this@ComposeKeyboardService, tr("Не удалось скачать: {0}", it.message), Toast.LENGTH_LONG).show()
+                }
+            }
+            id == "undo" -> {
+                aiTool("undo")
+                resetGrammar()
+            }
+            else -> {
+                HapticsEngine.keyPress(this, inputView, settings, false)
+                val edit = grammarEdits.getOrNull(id.substringAfter(':', "").toIntOrNull() ?: -1)
+                when {
+                    id == "all" -> applyGrammar(grammarEdits)
+                    edit == null -> return
+                    id.startsWith("apply:") -> applyGrammar(listOf(edit))
+                    id.startsWith("skip:") -> {
+                        grammarEdits = grammarEdits - edit
+                        showGrammar(if (grammarEdits.isEmpty()) GrammarStage.IDLE else GrammarStage.RESULTS)
+                    }
+                }
+            }
         }
     }
 
@@ -5616,6 +5727,7 @@ class ComposeKeyboardService : InputMethodService(),
             "autofill" -> if (AutofillProviders.supported) ActivePanel.AUTOFILL else ActivePanel.KEYBOARD
             "translate", "translator" -> ActivePanel.TRANSLATE
             "gif" -> ActivePanel.GIF
+            "grammar" -> if (Grammar.supported) ActivePanel.GRAMMAR else ActivePanel.KEYBOARD
             "voice" -> ActivePanel.VOICE
             "plugins" -> ActivePanel.PLUGINS
             else -> ActivePanel.KEYBOARD
