@@ -3,6 +3,19 @@ package com.expressive.keyboard
 // Дополнительные английские и испанские строки. tr() смотрит сюда раньше основных таблиц.
 
 internal val EN_EXTRA: Map<String, String> = hashMapOf(
+    // грамматика (Grammar.kt)
+    "Исправить грамматику" to "Fix grammar",
+    "Английская грамматика" to "English grammar",
+    "Исправление грамматики" to "Grammar fixes",
+    "Скачано. Кнопка — на панели инструментов: каждое исправление видно до замены" to "Downloaded. Use “Fix grammar” in the toolbar: you see every correction before it is applied",
+    "Только английский, без интернета: текст не уходит с телефона. Скачать {0}" to "English only, works offline: your text stays on the phone. Download {0}",
+    "Скачать {0}" to "Download {0}",
+    "Проверка английской грамматики без интернета" to "Checks English grammar offline",
+    "Исправить всё ({0})" to "Fix all ({0})",
+    "Проверить" to "Check",
+    "Текст слишком длинный — выделите часть" to "The text is too long. Select a part of it",
+    "Не удалось проверить текст" to "Couldn’t check the text",
+    "Телефону не хватает памяти — попробуйте позже" to "The phone is low on memory. Try again later",
     // скачиваемые наборы (Packs.kt)
     "Нейросетевые подсказки" to "Neural predictions",
     "Недоступно на этом телефоне" to "Not available on this phone",
@@ -1032,6 +1045,19 @@ internal val EN_EXTRA: Map<String, String> = hashMapOf(
 )
 
 internal val ES_EXTRA: Map<String, String> = hashMapOf(
+    // грамматика (Grammar.kt)
+    "Исправить грамматику" to "Corregir gramática",
+    "Английская грамматика" to "Gramática inglesa",
+    "Исправление грамматики" to "Corrección gramatical",
+    "Скачано. Кнопка — на панели инструментов: каждое исправление видно до замены" to "Descargado. Usa «Corregir gramática» en la barra: verás cada corrección antes de aplicarla",
+    "Только английский, без интернета: текст не уходит с телефона. Скачать {0}" to "Solo inglés, sin conexión: el texto no sale del teléfono. Descargar {0}",
+    "Скачать {0}" to "Descargar {0}",
+    "Проверка английской грамматики без интернета" to "Revisa la gramática inglesa sin conexión",
+    "Исправить всё ({0})" to "Corregir todo ({0})",
+    "Проверить" to "Revisar",
+    "Текст слишком длинный — выделите часть" to "El texto es demasiado largo. Selecciona una parte",
+    "Не удалось проверить текст" to "No se pudo revisar el texto",
+    "Телефону не хватает памяти — попробуйте позже" to "Falta memoria en el teléfono. Inténtalo más tarde",
     // скачиваемые наборы (Packs.kt)
     "Нейросетевые подсказки" to "Predicciones neuronales",
     "Недоступно на этом телефоне" to "No disponible en este teléfono",

@@ -94,6 +94,26 @@ for people who never use AI. A good Sinhala model also did not exist in the app.
 </p>
 <p><img src="docs/media/screenshots/settings-neural-predictions.png" width="250" alt="Neural predictions setting"></p>
 
+### Optional English grammar fixes, on the phone
+
+**Why:** autocorrect fixes single words, but not "She have went home" or "their" for "there", and sending
+messages to a server for that is not everyone's idea of a keyboard.
+
+- Turn on **Settings → Typing → Grammar fixes**. It downloads about 50 MB (`ai-grammar-en`), plus the shared AI
+  engine if you don't have it yet. Switch it off to delete it.
+- Tap **Fix grammar** in the toolbar. Each correction is shown as "was → becomes": tap one to apply it, ✕ to
+  skip it, or **Fix all**. Undo brings your text back.
+- It checks the selected text, or the whole field. English only: Sinhala and Singlish sentences are left alone.
+- Everything runs on the phone. The model is loaded when you tap the button and leaves memory after a minute.
+- In our own test of 230 sentences with mistakes it fixed 183 (80%), and it changed 7 of 247 correct sentences.
+
+Built on [AutoFalcon](https://github.com/KvcHub/AutoFalcon) (Apache 2.0, itself fine-tuned from Google's FLAN-T5
+Small): we trained its model further and ported its correction rules to Kotlin. Training sentences:
+[C4_200M](https://github.com/google-research-datasets/C4_200M-synthetic-dataset-for-grammatical-error-correction) by
+Google Research (CC BY 4.0) and [SODA](https://huggingface.co/datasets/allenai/soda) by the Allen Institute for AI
+(CC BY 4.0), with mistakes added. Word list: SCOWL by Kevin Atkinson, via wordlist-english (MIT), and
+an-array-of-english-words (MIT).
+
 ### Seasonal effects
 
 **Why:** a small festive touch for Sri Lankan holidays, done lightly so it never gets in the way.
@@ -221,10 +241,11 @@ the in-app update check reads those releases. It needs the repository secrets `K
 A version that is already released is refused: bump the version first. Untick **Publish a release** to only
 build an APK artifact; pushes to `main` and pull requests also just build artifacts.
 
-Emoji image styles, the large Russian dictionary, the AI models (`ai-model`, `ai-model-si`) and the ONNX Runtime
+Emoji image styles, the large Russian dictionary, the AI models (`ai-model`, `ai-model-si`, `ai-grammar-en`) and the ONNX Runtime
 engine (`ai-engine-<abi>`) are not inside the APK.
 The build packs them into `app/build/packs/*.zip` (names contain a content hash), the Release workflow uploads
 them to a pre-release named `packs`, and the app downloads a pack when it is needed and checks its SHA-256.
+To try a pack that is not published yet, put it inside a test APK: `./gradlew assembleDebug -PbundlePacks=ai-grammar-en`.
 Theme fonts in `app/src/main/res/font` are subset with `tools/fonts/subset_fonts.sh`; run it again after
 replacing a font.
 

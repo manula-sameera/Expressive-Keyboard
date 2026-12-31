@@ -2751,6 +2751,7 @@ object Toolbar {
         if (ExpressiveCloud.ENABLED) add(ToolDef("kumo_fix", tr("Кумо: Исправить текст"), "kumo_fix", Icons.Rounded.AutoFixHigh, null))
         add(ToolDef("translate", tr("Переводчик"), "translate", Icons.Rounded.Translate, null))
         add(ToolDef("ai_fix", tr("Исправить текст"), "ai_fix", Icons.Rounded.AutoFixHigh, null))
+        if (Grammar.installed) add(ToolDef("grammar", tr("Исправить грамматику"), "grammar", Icons.Rounded.Spellcheck, null))
         add(ToolDef("gif", "GIF", "gif", Icons.Rounded.GifBox, null))
         add(ToolDef("clipboard", tr("Буфер обмена"), "clipboard", Icons.Rounded.ContentPaste, null))
         if (AutofillProviders.supported) add(ToolDef("autofill", tr("Автозаполнение"), "autofill", Icons.Rounded.Key, null))
@@ -2801,7 +2802,8 @@ object Toolbar {
 internal fun rememberToolbarCatalog(): List<ToolDef> {
     val active = PluginRepository.active
     val scriptButtons = ScriptHost.buttons
-    return remember(active, scriptButtons) { Toolbar.catalog() }
+    val grammar = Grammar.installed
+    return remember(active, scriptButtons, grammar) { Toolbar.catalog() }
 }
 
 /** Кэширует проверку наличия видимых кнопок панели функций (убирает повторные аллокации при рекомпозиции). */
@@ -2851,6 +2853,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
             id == "kumo_fix" -> actions.aiFix()
             id == "translate" -> actions.togglePanel(ActivePanel.TRANSLATE)
             id == "ai_fix" -> actions.togglePanel(ActivePanel.AI_WRITE)
+            id == "grammar" -> actions.togglePanel(ActivePanel.GRAMMAR)
             id == "gif" -> actions.togglePanel(ActivePanel.GIF)
             id == "clipboard" -> {
                 if (settings.clipboardQuickPaste && state.panel != ActivePanel.CLIPBOARD) actions.quickPasteClipboard()
@@ -3007,6 +3010,7 @@ internal fun ToolbarPill(state: KeyboardState, actions: KeyboardActions, setting
                     "kumo_fix" -> state.aiBusy
                     "translate" -> state.panel == ActivePanel.TRANSLATE
                     "ai_fix" -> state.panel == ActivePanel.AI_WRITE || state.panel == ActivePanel.AI_PROMPT
+                    "grammar" -> state.panel == ActivePanel.GRAMMAR
                     "gif" -> state.panel == ActivePanel.GIF || state.panel == ActivePanel.GIF_SEARCH
                     "clipboard" -> state.panel == ActivePanel.CLIPBOARD
                     "autofill" -> state.panel == ActivePanel.AUTOFILL

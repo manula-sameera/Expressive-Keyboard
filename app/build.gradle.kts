@@ -30,6 +30,11 @@ val aiModelFiles = listOf("ml/rubert_tiny2_mlm_int8.onnx", "ml/rubert_tiny2_voca
 /** Сингальская нейросеть sinhala-bert-small (~21 МБ, tools/ml/export_sinhala_bert.py) — набор "ai-model-si". */
 val aiModelSiFiles = listOf("ml/sinhala_bert_small_int8.onnx", "ml/sinhala_bert_small_vocab.txt")
 /**
+ * Исправление английской грамматики (Grammar.kt, ~50 МБ) — набор "ai-grammar-en": кодировщик и декодер T5,
+ * словарь токенов и словарь слов. Модель дообучена на основе AutoFalcon (Apache-2.0), см. README.
+ */
+val aiGrammarFiles = listOf("ml/grammar_en_enc.onnx", "ml/grammar_en_dec.onnx", "ml/grammar_en_vocab.txt", "ml/grammar_en_dict.txt")
+/**
  * Сеть свайпа для раскладок без латиницы (русская и другие кириллические, ~3,8 МБ) — набор "swipe-net".
  * Сеть для латиницы (ml/swipe-latin.bin) остаётся в APK.
  */
@@ -40,7 +45,7 @@ val ortLibs = listOf("libonnxruntime.so", "libonnxruntime4j_jni.so")
 /** id набора → пути в assets (папки или файлы). Пути ml/lib/… берутся из AAR ONNX Runtime (задача ortNativeLibs). */
 val packSpecs: Map<String, List<String>> =
     emojiPackStyles.associate { "emoji-$it" to listOf("emoji/$it") } + mapOf("dict-ru" to packFiles) +
-        mapOf("ai-model" to aiModelFiles, "ai-model-si" to aiModelSiFiles, "swipe-net" to swipeNetFiles) +
+        mapOf("ai-model" to aiModelFiles, "ai-model-si" to aiModelSiFiles, "ai-grammar-en" to aiGrammarFiles, "swipe-net" to swipeNetFiles) +
         aiAbis.associate { abi -> "ai-engine-$abi" to ortLibs.map { "ml/lib/$abi/$it" } }
 
 
@@ -61,8 +66,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("boolean", "IS_PLAY_BUILD", isPlayBuild.toString())
-        versionCode = 65
-        versionName = "11.18.0"
+        versionCode = 66
+        versionName = "11.19.0"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -179,7 +184,7 @@ android {
         // скачиваемые наборы (стили эмодзи, большой русский словарь) в APK не входят — см. packAssets
         ignoreAssetsPatterns += packDirs.map { "!" + it.substringAfterLast('/') }
         ignoreAssetsPatterns += packFiles.map { "!" + it.substringAfterLast('/') }
-        ignoreAssetsPatterns += (aiModelFiles + aiModelSiFiles + swipeNetFiles).map { "!" + it.substringAfterLast('/') }
+        ignoreAssetsPatterns += (aiModelFiles + aiModelSiFiles + aiGrammarFiles + swipeNetFiles).map { "!" + it.substringAfterLast('/') }
         // .xz уже сжат: в APK хранится как есть, без лишнего deflate и с быстрым чтением
         noCompress += "xz"
         // модели нейросетей читаются напрямую из APK, без распаковки
@@ -240,6 +245,8 @@ abstract class PackAssets : DefaultTask() {
     @get:Internal abstract val assetsRoot: DirectoryProperty
     /** Второй корень для файлов, которых нет в assets (библиотеки ONNX Runtime из AAR). */
     @get:Internal abstract val extraRoot: DirectoryProperty
+    /** Наборы, которые кладутся и в сам APK: для пробных сборок с ещё не выложенным набором. */
+    @get:Input abstract val bundled: ListProperty<String>
     @get:OutputDirectory abstract val manifestDir: DirectoryProperty
     @get:OutputDirectory abstract val zipDir: DirectoryProperty
 
@@ -292,6 +299,7 @@ abstract class PackAssets : DefaultTask() {
             val name = "$id-${sha.take(12)}.zip"
             val out = File(zips, name)
             tmp.renameTo(out)
+            if (id in bundled.get()) out.copyTo(File(manifest.parentFile, name))
             entries += """{"id":"$id","file":"$name","sha256":"$sha","size":${out.length()},"unpacked":$unpacked}"""
             logger.lifecycle("pack $name: ${out.length() / 1024} KB")
         }
@@ -313,6 +321,8 @@ val ortNativeLibs = tasks.register<Sync>("ortNativeLibs") {
 
 val packAssets = tasks.register<PackAssets>("packAssets") {
     specs.set(packSpecs)
+    // ./gradlew assembleDebug -PbundlePacks=ai-grammar-en
+    bundled.set(providers.gradleProperty("bundlePacks").map { it.split(',') }.orElse(emptyList()))
     sources.from(packSpecs.values.flatten().map { file("src/main/assets/$it") }.filter { it.exists() })
     sources.from(ortNativeLibs)
     assetsRoot.set(layout.projectDirectory.dir("src/main/assets"))

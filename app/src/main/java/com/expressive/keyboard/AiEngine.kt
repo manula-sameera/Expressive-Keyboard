@@ -37,7 +37,14 @@ internal object AiEngine {
         return dir.takeIf { File(it, "libonnxruntime.so").isFile && File(it, "libonnxruntime4j_jni.so").isFile }
     }
 
-    fun open(context: Context, modelPath: String): MaskModel {
+    fun open(context: Context, modelPath: String): MaskModel =
+        create(context, "OrtMaskModel", modelPath) as MaskModel
+
+    /** Модель исправления грамматики (Grammar.kt): кодировщик и декодер — отдельные файлы. */
+    fun openGrammar(context: Context, encoderPath: String, decoderPath: String): GrammarModel =
+        create(context, "OrtGrammarModel", encoderPath, decoderPath) as GrammarModel
+
+    private fun create(context: Context, className: String, vararg paths: String): Any {
         val app = context.applicationContext
         val lib = libDir(app) ?: throw IllegalStateException("ONNX Runtime pack is not installed")
         val cl = loader ?: synchronized(this) {
@@ -47,8 +54,8 @@ internal object AiEngine {
                 EngineClassLoader(apks.joinToString(File.pathSeparator), lib.absolutePath, AiEngine::class.java.classLoader!!)
             }.also { loader = it }
         }
-        return Class.forName("com.expressive.keyboard.ort.OrtMaskModel", true, cl)
-            .getConstructor(String::class.java)
-            .newInstance(modelPath) as MaskModel
+        return Class.forName("com.expressive.keyboard.ort.$className", true, cl)
+            .getConstructor(*Array(paths.size) { String::class.java })
+            .newInstance(*paths)
     }
 }

@@ -513,6 +513,7 @@ internal fun DefaultSlotIcon(slot: String, tint: Color, size: Dp) {
         "mic" -> Icons.Outlined.Mic
         "plugins" -> Icons.Rounded.Extension
         "translate" -> Icons.Rounded.Translate
+        "grammar" -> Icons.Rounded.Spellcheck
         "gif" -> Icons.Rounded.GifBox
         "clipboard" -> Icons.Rounded.ContentPaste
         "autofill" -> Icons.Rounded.Key

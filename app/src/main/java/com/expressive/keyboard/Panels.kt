@@ -1669,11 +1669,84 @@ internal fun AiWriteBar(state: KeyboardState, actions: KeyboardActions, palette:
                     ) {
                         AiChip("↶", tr("Отменить"), false, true, palette, font) { actions.aiTool("undo") }
                     }
+                    if (Grammar.supported) AiChip("Aa", tr("Исправить грамматику"), false, false, palette, font) { actions.togglePanel(ActivePanel.GRAMMAR) }
                     for (task in AiTask.TOOLS) {
                         AiChip(task.icon, tr(task.title), state.aiTask == task.id, task == AiTask.PROOFREAD, palette, font) { actions.aiTool(task.id) }
                     }
                     AiChip(AiTask.CUSTOM.icon, tr(AiTask.CUSTOM.title), false, false, palette, font) { actions.aiTool("prompt") }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Исправления грамматики над клавиатурой. Каждое показано как «было → стало»: нажатие применяет его,
+ * ✕ — пропускает, «Исправить всё» применяет оставшиеся.
+ */
+@Composable
+internal fun GrammarBar(state: KeyboardState, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    val context = LocalContext.current
+    val progress = Grammar.packs(context).mapNotNull { Packs.progress[it] }
+    Row(
+        Modifier.fillMaxWidth().panelSurface(palette).horizontalScroll(rememberScrollState()).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        @Composable
+        fun note(text: String) = Text(
+            text, color = palette.onLetter, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+        )
+        if (state.aiCanUndo) AiChip("↶", tr("Отменить"), false, false, palette, font) { actions.grammarTool("undo") }
+        when {
+            progress.isNotEmpty() -> note(tr("Загрузка {0}%", (progress.average() * 100).toInt()))
+            !Grammar.supported -> note(tr("Недоступно на этом телефоне"))
+            !Grammar.installed -> {
+                AiChip("↓", tr("Скачать {0}", Packs.sizeLabel(Grammar.missingBytes(context))), false, true, palette, font) { actions.grammarTool("download") }
+                note(tr("Проверка английской грамматики без интернета"))
+            }
+            state.grammarStage == GrammarStage.CHECKING -> note(tr("Проверяю…"))
+            state.grammarStage == GrammarStage.RESULTS -> {
+                if (state.grammarItems.size > 1) {
+                    AiChip("✓", tr("Исправить всё ({0})", state.grammarItems.size), false, true, palette, font) { actions.grammarTool("all") }
+                }
+                state.grammarItems.forEachIndexed { i, item ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(20.dp)).background(palette.letter),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            Modifier.clickable { actions.grammarTool("apply:$i") }.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                item.from, color = palette.muted, fontFamily = font, fontSize = 13.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp),
+                                textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough
+                            )
+                            Text("→", color = palette.muted, fontSize = 13.sp)
+                            Text(
+                                item.to, color = palette.onLetter, fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)
+                            )
+                        }
+                        Box(
+                            Modifier.clip(CircleShape).clickable(onClickLabel = tr("Пропустить")) { actions.grammarTool("skip:$i") }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) { Text("✕", color = palette.muted, fontFamily = font, fontSize = 13.sp) }
+                    }
+                }
+            }
+            else -> {
+                when (state.grammarStage) {
+                    GrammarStage.CLEAN -> note(tr("Ошибок не найдено"))
+                    GrammarStage.ERROR -> note(state.grammarError)
+                    else -> {}
+                }
+                AiChip("↻", tr("Проверить"), false, state.grammarStage == GrammarStage.IDLE, palette, font) { actions.grammarTool("check") }
             }
         }
     }

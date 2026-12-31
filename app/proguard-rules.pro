@@ -29,6 +29,8 @@
 # Нейросеть запускается из отдельного загрузчика классов (AiEngine.kt): класс ищется по имени
 -keep class com.expressive.keyboard.ort.** { *; }
 -keep interface com.expressive.keyboard.MaskModel { *; }
+-keep interface com.expressive.keyboard.GrammarModel { *; }
+-keep class com.expressive.keyboard.GrammarScores { *; }
 
 # Keep API 33+ AGSL shader helpers as isolated classes so R8 never merges or inlines
 # RuntimeShader bytecode/signatures into classes loaded on Android 8-12 (API 26-32).

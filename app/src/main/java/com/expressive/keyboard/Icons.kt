@@ -78,6 +78,7 @@ object IconStore {
         add(IconSlot("mic", "Микрофон", top))
         add(IconSlot("plugins", "Плагины", top))
         add(IconSlot("translate", "Переводчик", top))
+        add(IconSlot("grammar", "Исправить грамматику", top))
         add(IconSlot("gif", "GIF", top))
         add(IconSlot("clipboard", "Буфер обмена", top))
         add(IconSlot("autofill", "Автозаполнение", top))

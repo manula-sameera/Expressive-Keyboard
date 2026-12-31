@@ -200,6 +200,10 @@ class KeyboardState {
     var aiCanUndo by mutableStateOf(false)
     /** Готовые варианты ответа от серверного ИИ («3 ответа»). */
     var aiReplyChoices by mutableStateOf<List<String>>(emptyList())
+    /** Проверка грамматики (панель GRAMMAR): что сейчас показано и найденные исправления. */
+    var grammarStage by mutableStateOf(GrammarStage.IDLE)
+    var grammarItems by mutableStateOf<List<GrammarItem>>(emptyList())
+    var grammarError by mutableStateOf("")
     /** Поле пустое: вместо подсказок — панель функций. */
     var fieldEmpty by mutableStateOf(false)
     /** На пустом поле панель функций убрали кнопкой меню — вместо неё подсказки первого слова. */
@@ -301,6 +305,8 @@ interface KeyboardActions {
     fun editKey(id: String) {}
     /** Исправить выделенный текст (или весь текст поля): Claude по ключу или бесплатная проверка. */
     fun aiFix() {}
+    /** Панель «Грамматика»: "check", "download", "all", "undo", "apply:N", "skip:N". */
+    fun grammarTool(id: String) {}
     /** Кнопка панели ИИ: id задачи (AiTask), "prompt" — набрать своё указание, "send" — выполнить его, "undo". */
     fun aiTool(id: String) {}
     /** Удержание пробела — действие из настроек. */
@@ -394,6 +400,7 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun editKey(id: String) = guard { a.editKey(id) }
     override fun aiFix() = guard { a.aiFix() }
     override fun aiTool(id: String) = guard { a.aiTool(id) }
+    override fun grammarTool(id: String) = guard { a.grammarTool(id) }
     override fun spaceHold() = guard { a.spaceHold() }
     override fun backspaceSelect(words: Int) = guard { a.backspaceSelect(words) }
     override fun backspaceSelectDone(delete: Boolean) = guard { a.backspaceSelectDone(delete) }

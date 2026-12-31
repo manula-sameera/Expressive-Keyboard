@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
         KeyboardPrefs.ensureInit(this)
         if (ExpressiveCloud.ENABLED) ExpressiveCloud.syncFromSiblingApps(this)
         IconStore.ensureLoaded(this)
+        Grammar.refresh(this)
         PluginRepository.ensureLoaded(this)
         EmojiCatalog.warmUp(this)
         enableEdgeToEdge()
@@ -1231,6 +1232,10 @@ internal fun AboutContent(
                     "University of Moratuwa (A. Fernando, G. Dias, ICON 2021) — CC BY 4.0\n" +
                     "Sinhala word pairs: Leipzig Corpora Collection (Wikipedia 2011, 2014, 2016, 2021) — CC BY 4.0\n" +
                     "English word pairs: Peter Norvig, count_1w / count_2w (from Google Web 1T)\n" +
+                    "English grammar model: fine-tuned from AutoFalcon © KvcHub — Apache 2.0, itself based on FLAN-T5 Small © Google — Apache 2.0; " +
+                    "trained on C4_200M © Google Research — CC BY 4.0 and SODA © Allen Institute for AI — CC BY 4.0, with mistakes added\n" +
+                    "English grammar word list: SCOWL © Kevin Atkinson, an-array-of-english-words — MIT\n" +
+                    "ONNX Runtime © Microsoft — MIT\n" +
                     "Nunito font — SIL OFL 1.1",
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
             )

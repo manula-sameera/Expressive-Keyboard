@@ -173,6 +173,7 @@ object SettingsSearch {
 
         // Ввод и ИИ
         add(SettingsPage.TYPING, "Ввод и Т9", "печать автоисправление подсказки ии typing autocorrect", target = "")
+        if (Grammar.supported) add(SettingsPage.TYPING, "Исправление грамматики", "грамматика ошибки английский grammar checker english offline fix mistakes")
         add(SettingsPage.TYPING, "Автоисправление", "т9 t9 опечатки исправлять слова autocorrect")
         add(SettingsPage.TYPING, "Подсказки эмодзи", "эмодзи смайлы подсказки emoji suggestions apple")
         add(SettingsPage.TYPING, "Насколько смело исправлять", "сила автоисправления безопасное обычное strength")

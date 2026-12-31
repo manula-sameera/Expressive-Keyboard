@@ -1,0 +1,18 @@
+The grammar_en_* files are modified: the model was trained further from AutoFalcon's weights on C4_200M
+(Google Research, CC BY 4.0) and SODA (Allen Institute for AI, CC BY 4.0) sentences with mistakes added,
+and its correction rules (autofalcon-core.js) were ported to Kotlin in GrammarCorrector.kt.
+
+AutoFalcon (https://github.com/KvcHub/AutoFalcon), Apache License 2.0. Its own notices:
+
+AutoFalcon uses these works:
+
+- FLAN-T5 Small by Google (Apache License 2.0). AutoFalcon's model is fine-tuned from it, with the decoder cut to 3 layers.
+- T5 architecture: Raffel et al., 2020.
+- Fast decoding idea: "Instantaneous Grammatical Error Correction with Shallow Aggressive Decoding", Sun et al., 2021.
+- Training sentences: agentlans/high-quality-english-sentences (ODC-BY) and SODA by Allen Institute for AI (CC BY 4.0), changed by adding mistakes.
+- Dictionary words: SCOWL (Spell Checker Oriented Word Lists), Copyright Kevin Atkinson; permissive license, via wordlist-english (MIT).
+- 275,000-word English list: an-array-of-english-words (MIT).
+- ONNX Runtime by Microsoft (MIT License).
+- Desktop apps: QuickJS (MIT) and the Rust crates they list.
+- Tests only, never trained on: Birkbeck spelling error corpus.
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

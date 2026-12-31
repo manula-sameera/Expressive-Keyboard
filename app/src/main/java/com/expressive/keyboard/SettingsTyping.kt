@@ -273,6 +273,9 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             KeyboardPrefs.edit(context) { putBoolean("swipe_down_hide", it) }
         }
     }
+    if (part == SettingsPage.TYPING && Grammar.supported) SettingsSection("Английская грамматика") {
+        GrammarToggle()
+    }
     if (part == SettingsPage.TYPING) SettingsSection("Исправление текста ИИ") {
         InfoCard(
             Icons.Rounded.AutoFixHigh,
@@ -1018,3 +1021,28 @@ private fun PerKeySoundsSettingsSection(settings: KeyboardSettings) {
 }
 
 // ----------------------------------------------------------------------- плагины
+
+/** Исправление английской грамматики на телефоне: включение скачивает набор и движок, выключение удаляет их. */
+@Composable
+private fun GrammarToggle() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    @Suppress("UNUSED_VARIABLE") val packs = Packs.version
+    val ids = Grammar.packs(context)
+    val progress = ids.mapNotNull { Packs.progress[it] }
+    val error = Packs.errors[Packs.AI_GRAMMAR_EN]
+    val subtitle = when {
+        progress.isNotEmpty() -> tr("Загрузка {0}%", (progress.average() * 100).toInt())
+        Grammar.installed -> tr("Скачано. Кнопка — на панели инструментов: каждое исправление видно до замены")
+        error != null -> tr("Ошибка: {0}", error)
+        else -> tr("Только английский, без интернета: текст не уходит с телефона. Скачать {0}", Packs.sizeLabel(Grammar.missingBytes(context)))
+    }
+    ToggleItem(Icons.Rounded.Spellcheck, "Исправление грамматики", subtitle, Grammar.installed || progress.isNotEmpty()) { on ->
+        if (progress.isNotEmpty()) return@ToggleItem
+        if (on) scope.launch {
+            Grammar.download(context).onFailure {
+                Toast.makeText(context, tr("Не удалось скачать: {0}", it.message), Toast.LENGTH_LONG).show()
+            }
+        } else Grammar.remove(context)
+    }
+}
