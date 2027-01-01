@@ -1454,12 +1454,12 @@ internal fun OneHandRail(modifier: Modifier, palette: KeyPalette, mode: String, 
             Modifier.size(44.dp).clip(RoundedCornerShape(16.dp)).background(palette.func)
                 .clickable { if (!isolated) KeyboardPrefs.edit(context) { putString("one_handed", if (mode == "LEFT") "RIGHT" else "LEFT") } },
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Rounded.SwapHoriz, "Перенести", tint = palette.onFunc) }
+        ) { Icon(Icons.Rounded.SwapHoriz, tr("Перенести"), tint = palette.onFunc) }
         Box(
             Modifier.size(44.dp).clip(CircleShape).background(palette.accentSoft)
                 .clickable { if (!isolated) KeyboardPrefs.edit(context) { putString("one_handed", "OFF") } },
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Rounded.OpenInFull, "Развернуть", tint = palette.onAccentSoft) }
+        ) { Icon(Icons.Rounded.OpenInFull, tr("Развернуть"), tint = palette.onAccentSoft) }
     }
 }
 

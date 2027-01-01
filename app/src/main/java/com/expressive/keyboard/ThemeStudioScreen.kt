@@ -3140,9 +3140,9 @@ private fun estimateAssetSizeLabel(rawValue: String): String {
     val payload = rawValue.substringAfter("base64,", rawValue).trim()
     val bytes = (payload.length.toLong() * 3L) / 4L
     return when {
-        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f МБ", bytes / (1024.0 * 1024.0))
-        bytes >= 1024L -> "${(bytes / 1024L).coerceAtLeast(1L)} КБ"
-        else -> "$bytes Б"
+        bytes >= 1024L * 1024L -> tr("{0} МБ", String.format(Locale.US, "%.1f", bytes / (1024.0 * 1024.0)))
+        bytes >= 1024L -> tr("{0} КБ", (bytes / 1024L).coerceAtLeast(1L))
+        else -> tr("{0} Б", bytes)
     }
 }
 
@@ -3158,16 +3158,16 @@ private fun formatTotalAssetsSize(files: Map<String, String>): String {
         }
     }
     val sizeText = when {
-        totalBytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f МБ", totalBytes / (1024.0 * 1024.0))
-        totalBytes >= 1024L -> "${(totalBytes / 1024L).coerceAtLeast(1L)} КБ"
-        totalBytes > 0L -> "$totalBytes Б"
+        totalBytes >= 1024L * 1024L -> tr("{0} МБ", String.format(Locale.US, "%.1f", totalBytes / (1024.0 * 1024.0)))
+        totalBytes >= 1024L -> tr("{0} КБ", (totalBytes / 1024L).coerceAtLeast(1L))
+        totalBytes > 0L -> tr("{0} Б", totalBytes)
         else -> ""
     }
     return when {
         sizeText.isNotEmpty() && archiveCount > 0 -> "$sizeText + $archiveCount ${tr("в архиве")}"
         sizeText.isNotEmpty() -> sizeText
         archiveCount > 0 -> tr("в архиве: {0}", archiveCount)
-        else -> "0 Б"
+        else -> tr("{0} Б", 0)
     }
 }
 

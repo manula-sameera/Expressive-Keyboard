@@ -798,12 +798,12 @@ object SkinParser {
 
     private fun color(s: String?, field: String, vars: Map<String, Color> = emptyMap()): Color? {
         if (s.isNullOrBlank()) return null
-        return resolveColorToken(s, vars) ?: throw IllegalArgumentException("$field: неверный цвет «$s»")
+        return resolveColorToken(s, vars) ?: throw IllegalArgumentException(tr("{0}: неверный цвет «{1}»", field, s))
     }
 
     private fun colors(a: JSONArray, field: String, vars: Map<String, Color> = emptyMap()): List<Color> {
         val list = (0 until min(a.length(), 8)).mapNotNull { color(a.optString(it), field, vars) }
-        require(list.isNotEmpty()) { "$field: пустой градиент" }
+        require(list.isNotEmpty()) { tr("{0}: пустой градиент", field) }
         return if (list.size == 1) list + list else list
     }
 
@@ -816,7 +816,7 @@ object SkinParser {
             val pattern = v.optString("pattern").lowercase()
             if (pattern.isNotEmpty() && arr != null) {
                 require(pattern in PATTERN_KINDS) {
-                    "$field.pattern: допустимы ${PATTERN_KINDS.joinToString(", ")}"
+                    tr("{0}.pattern: допустимы {1}", field, PATTERN_KINDS.joinToString(", "))
                 }
                 SkinFill.Pattern(
                     pattern,
@@ -843,7 +843,7 @@ object SkinParser {
                 )
             }
         }
-        else -> throw IllegalArgumentException("$field: ожидается цвет или градиент")
+        else -> throw IllegalArgumentException(tr("{0}: ожидается цвет или градиент", field))
     }
 
     private fun JSONObject.f(name: String): Float? = if (has(name)) optDouble(name).toFloat().takeIf { !it.isNaN() } else null
@@ -853,7 +853,7 @@ object SkinParser {
         val raw = optString(name).uppercase()
         if (raw.isEmpty()) return null
         return enumValues<T>().firstOrNull { it.name == raw }
-            ?: throw IllegalArgumentException("$name: «${optString(name)}» — допустимо ${enumValues<T>().joinToString { it.name.lowercase() }}")
+            ?: throw IllegalArgumentException(tr("{0}: «{1}» — допустимо {2}", name, optString(name), enumValues<T>().joinToString { it.name.lowercase() }))
     }
 
     private fun parsePressAnim(o: JSONObject): PressAnim {
@@ -1030,7 +1030,7 @@ object SkinParser {
                     sel.startsWith("keys:") ||
                     sel.startsWith("row:") ||
                     sel.startsWith("enter:")
-                require(valid) { "keys: неизвестный селектор «$sel»" }
+                require(valid) { tr("keys: неизвестный селектор «{0}»", sel) }
                 styles[sel] = style(k.getJSONObject(sel), sel, vars)
             }
         }

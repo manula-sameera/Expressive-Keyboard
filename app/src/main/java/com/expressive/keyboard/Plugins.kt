@@ -371,36 +371,36 @@ object PluginParser {
     fun parse(raw: String, builtIn: Boolean): KeyboardPlugin {
         val o = JSONObject(raw)
         val id = o.optString("id").trim()
-        require(ID.matches(id)) { "Поле id: 2–64 символа из A-Z, a-z, 0-9, . _ -" }
+        require(ID.matches(id)) { tr("Поле id: 2–64 символа из A-Z, a-z, 0-9, . _ -") }
         val name = o.optString("name").trim()
-        require(name.isNotEmpty()) { "Нужно поле name" }
+        require(name.isNotEmpty()) { tr("Нужно поле name") }
         val perms = o.optJSONArray("permissions")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() } ?: emptySet()
 
         val actions = ArrayList<PluginAction>()
         o.optJSONArray("actions")?.let { arr ->
-            require(arr.length() <= 64) { "Не больше 64 действий" }
+            require(arr.length() <= 64) { tr("Не больше 64 действий") }
             for (i in 0 until arr.length()) {
                 val a = arr.getJSONObject(i)
                 val title = a.optString("title").trim()
-                require(title.isNotEmpty()) { "Действие #${i + 1}: нужно поле title" }
+                require(title.isNotEmpty()) { tr("Действие #{0}: нужно поле title", i + 1) }
                 val type = when (a.optString("type").lowercase()) {
                     "insert" -> PluginActionType.INSERT
                     "transform" -> PluginActionType.TRANSFORM
                     "key" -> PluginActionType.KEY
                     "http" -> PluginActionType.HTTP
-                    else -> throw IllegalArgumentException("Действие «$title»: type = insert | transform | key | http")
+                    else -> throw IllegalArgumentException(tr("Действие «{0}»: type = insert | transform | key | http", title))
                 }
                 val transform = a.optString("transform").lowercase()
-                if (type == PluginActionType.TRANSFORM) require(transform in TRANSFORMS) { "«$title»: неизвестное преобразование $transform" }
+                if (type == PluginActionType.TRANSFORM) require(transform in TRANSFORMS) { tr("«{0}»: неизвестное преобразование {1}", title, transform) }
                 if (transform == "regex") runCatching { Regex(a.optString("pattern")) }.getOrElse {
-                    throw IllegalArgumentException("«$title»: неверное регулярное выражение")
+                    throw IllegalArgumentException(tr("«{0}»: неверное регулярное выражение", title))
                 }
                 val key = a.optString("key").lowercase()
-                if (type == PluginActionType.KEY) require(key in KEYS) { "«$title»: неизвестная клавиша $key" }
+                if (type == PluginActionType.KEY) require(key in KEYS) { tr("«{0}»: неизвестная клавиша {1}", title, key) }
                 val url = a.optString("url").trim()
                 if (type == PluginActionType.HTTP) {
-                    require("network" in perms) { "«$title»: для http нужно \"permissions\": [\"network\"]" }
-                    require(url.startsWith("https://")) { "«$title»: url должен начинаться с https://" }
+                    require("network" in perms) { tr("«{0}»: для http нужно \"permissions\": [\"network\"]", title) }
+                    require(url.startsWith("https://")) { tr("«{0}»: url должен начинаться с https://", title) }
                 }
                 val headers = HashMap<String, String>()
                 a.optJSONObject("headers")?.let { h -> h.keys().forEach { k -> headers[k] = h.optString(k) } }
@@ -461,7 +461,7 @@ object PluginParser {
         val settings = LinkedHashMap<String, Any>()
         o.optJSONObject("settings")?.let { s ->
             s.keys().forEach { k ->
-                require(k in KeyboardPrefs.KEY_TYPES) { "settings: неизвестный ключ «$k»" }
+                require(k in KeyboardPrefs.KEY_TYPES) { tr("settings: неизвестный ключ «{0}»", k) }
                 s.opt(k)?.takeIf { it != JSONObject.NULL }?.let { settings[k] = it }
             }
         }
@@ -469,9 +469,9 @@ object PluginParser {
         val layouts = LinkedHashMap<String, List<KeyRow>>()
         o.optJSONObject("layouts")?.let { l ->
             l.keys().forEach { lid ->
-                require(lid in LAYOUT_IDS || LANG_ID.matches(lid)) { "layouts: «$lid» — код языка (ru, en, de…), symbols или symbols2" }
+                require(lid in LAYOUT_IDS || LANG_ID.matches(lid)) { tr("layouts: «{0}» — код языка (ru, en, de…), symbols или symbols2", lid) }
                 val rows = l.getJSONArray(lid)
-                require(rows.length() in 1..8) { "layouts.$lid: от 1 до 8 рядов" }
+                require(rows.length() in 1..8) { tr("layouts.{0}: от 1 до 8 рядов", lid) }
                 layouts[lid] = (0 until rows.length()).map { KeyboardLayouts.parseRow(rows.getJSONArray(it), lid !in LAYOUT_IDS, id) }
                     .filter { it.keys.isNotEmpty() }
             }
@@ -482,7 +482,7 @@ object PluginParser {
             is JSONArray -> (0 until s.length()).joinToString("\n") { s.optString(it) }
             else -> null
         }?.takeIf { it.isNotBlank() }
-        require((script?.length ?: 0) <= 2_000_000) { "script: больше 2 МБ" }
+        require((script?.length ?: 0) <= 2_000_000) { tr("script: больше 2 МБ") }
 
         val files = HashMap<String, String>()
         o.optJSONObject("files")?.let { f -> f.keys().forEach { k -> files[k] = f.optString(k) } }
@@ -523,7 +523,7 @@ object PluginParser {
                 settings.isNotEmpty() || layouts.isNotEmpty() || variants.isNotEmpty() || script != null ||
                 icons.isNotEmpty() || languages.isNotEmpty() || dictionary.isNotEmpty()
         ) {
-            "Плагин пустой: нужны script, actions, shortcuts, symbols, theme, skin, settings, layouts, variants, icons, languages или dictionary"
+            tr("Плагин пустой: нужны script, actions, shortcuts, symbols, theme, skin, settings, layouts, variants, icons, languages или dictionary")
         }
         val scriptEngine = when (o.optString("scriptEngine", "rhino")) {
             "rhino" -> PluginScriptEngine.RHINO
@@ -636,7 +636,7 @@ object PluginParser {
      * ```
      */
     fun jsToJson(source: String): String {
-        val m = JS_MANIFEST.find(source) ?: throw IllegalArgumentException("В начале .js нужен комментарий /* @plugin { \"id\": …, \"name\": … } */")
+        val m = JS_MANIFEST.find(source) ?: throw IllegalArgumentException(tr("В начале .js нужен комментарий /* @plugin { \"id\": …, \"name\": … } */"))
         val o = JSONObject(m.groupValues[1].trim())
         o.put("script", source)
         return o.toString()
@@ -651,7 +651,7 @@ object PluginParser {
                 val e = zin.nextEntry ?: break
                 if (e.isDirectory) continue
                 val name = e.name.replace('\\', '/').trimStart('/')
-                require(!name.contains("..")) { "Недопустимый путь в архиве: $name" }
+                require(!name.contains("..")) { tr("Недопустимый путь в архиве: {0}", name) }
                 val output = java.io.ByteArrayOutputStream()
                 total += PluginArchive.copy(zin, output, PluginArchive.MAX_INLINE - total)
                 val data = output.toByteArray()
@@ -662,7 +662,7 @@ object PluginParser {
         val prefix = entries.keys.map { it.substringBefore('/', "") }.distinct().singleOrNull()?.takeIf { p -> p.isNotEmpty() && entries.keys.all { it.startsWith("$p/") } }
         val files = if (prefix != null) entries.mapKeys { it.key.removePrefix("$prefix/") } else entries
         val manifest = (files["plugin.json"] ?: files["manifest.json"])?.toString(Charsets.UTF_8)
-            ?: throw IllegalArgumentException("В архиве нет plugin.json")
+            ?: throw IllegalArgumentException(tr("В архиве нет plugin.json"))
         val o = JSONObject(manifest.removePrefix("﻿"))
         val main = o.optString("main", "main.js")
         files[main]?.let { if (!o.has("script")) o.put("script", it.toString(Charsets.UTF_8)) }
@@ -860,7 +860,7 @@ object PluginHttp {
                 is JSONObject -> n.opt(seg)
                 is JSONArray -> seg.toIntOrNull()?.let { n.opt(it) }
                 else -> null
-            } ?: throw IllegalStateException("В ответе нет «$path»")
+            } ?: throw IllegalStateException(tr("В ответе нет «{0}»", path))
         }
         return node.toString()
     }
@@ -868,7 +868,7 @@ object PluginHttp {
     suspend fun run(a: PluginAction, text: String, clipboard: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val url = PluginTemplates.expand(a.url, text, clipboard, urlEncode = true)
-            require(url.startsWith("https://")) { "Разрешены только https-запросы" }
+            require(url.startsWith("https://")) { tr("Разрешены только https-запросы") }
             val conn = URL(url).openConnection() as HttpURLConnection
             try {
                 conn.connectTimeout = 8000
@@ -882,7 +882,7 @@ object PluginHttp {
                     conn.outputStream.use { it.write(PluginTemplates.expand(a.body, text, clipboard).toByteArray()) }
                 }
                 val code = conn.responseCode
-                if (code !in 200..299) throw IllegalStateException("Сервер ответил $code")
+                if (code !in 200..299) throw IllegalStateException(tr("Сервер ответил {0}", code))
                 val raw = conn.inputStream.bufferedReader().use { r ->
                     val buf = CharArray(64 * 1024)
                     val n = r.read(buf)
@@ -1102,7 +1102,7 @@ object PluginRepository {
     @Synchronized
     fun importFrom(context: Context, uri: Uri): Result<KeyboardPlugin> = runCatching {
         val app = context.applicationContext
-        val input = app.contentResolver.openInputStream(uri)?.buffered() ?: error("Не удалось открыть файл")
+        val input = app.contentResolver.openInputStream(uri)?.buffered() ?: error(tr("Не удалось открыть файл"))
         input.use {
             it.mark(2)
             val zip = it.read() == 'P'.code && it.read() == 'K'.code
@@ -1204,7 +1204,7 @@ object PluginRepository {
         val json = pluginJson(raw)
         val plugin = PluginParser.parse(json, false)
         require(archive || plugin.files.values.none { it.startsWith(PluginArchive.PREFIX) })
-        require(plugins.none { it.builtIn && it.id == plugin.id }) { "id «${plugin.id}» занят встроенным плагином" }
+        require(plugins.none { it.builtIn && it.id == plugin.id }) { tr("id «{0}» занят встроенным плагином", plugin.id) }
         val dir = File(app.filesDir, DIR).apply { mkdirs() }
         val manifest = android.util.AtomicFile(File(dir, "${plugin.id}.json"))
         val stream = manifest.startWrite()
@@ -1299,6 +1299,53 @@ object PluginRepository {
       "enter": { "background": { "colors": ["#FF7A3D", "#FF3D7A"], "angle": 135 } },
       "space": { "shape": "pill", "label": "пробел" },
       "key:я": { "material": "solid", "background": "#FF7A3D", "text": "#2B1100", "glow": "#FF7A3D" }
+    },
+    "chips": { "material": "glass", "text": "#FFFFFF" }
+  }
+}"""
+
+    /** Тот же пример для нерусского интерфейса. */
+    const val EXAMPLE_EN = """{
+  "id": "my.first.plugin",
+  "name": "My plugin",
+  "version": "1.0",
+  "author": "Me",
+  "description": "Example: actions, shortcuts, symbols, theme, skin, settings and variants",
+  "icon": "@rocket",
+  "actions": [
+    { "title": "Signature", "icon": "@note", "type": "insert", "text": "Best regards,{newline}Alex", "pinned": true },
+    { "title": "Calculate", "icon": "@calc", "type": "transform", "transform": "calc" },
+    { "title": "Today", "icon": "@date", "type": "insert", "text": "{date:d MMMM yyyy}" },
+    { "title": "Add quotes", "icon": "“”", "type": "transform", "transform": "wrap", "prefix": "“", "suffix": "”" },
+    { "title": "CAPS", "icon": "@case", "type": "transform", "transform": "upper" },
+    { "title": "Select all", "icon": "▣", "type": "key", "key": "select_all" }
+  ],
+  "shortcuts": {
+    "thx": "thank you",
+    "omw": "on my way",
+    ":date": "{date}"
+  },
+  "symbols": [
+    { "title": "Arrows", "icon": "→", "items": ["←", "↑", "→", "↓", "↔", "⇄", "⇒", "↩"] }
+  ],
+  "theme": {
+    "seed": "#FF7A3D",
+    "mode": "DARK",
+    "shape": "FLOWER_6",
+    "colors": { "accent": "#FF7A3D", "accentText": "#2B1100" }
+  },
+  "settings": { "key_height_dp": 56, "show_number_row": true },
+  "variants": { "e": ["é", "ê", "ë"] },
+  "skin": {
+    "keyboard": {
+      "background": { "colors": ["#2B1100", "#5A1E00"], "angle": 120 },
+      "orbs": [ { "color": "#FF7A3D", "x": 0.2, "y": 0.4, "r": 0.4 } ]
+    },
+    "keys": {
+      "*": { "material": "glass", "text": "#FFFFFF", "press": "jelly" },
+      "enter": { "background": { "colors": ["#FF7A3D", "#FF3D7A"], "angle": 135 } },
+      "space": { "shape": "pill", "label": "space" },
+      "key:a": { "material": "solid", "background": "#FF7A3D", "text": "#2B1100", "glow": "#FF7A3D" }
     },
     "chips": { "material": "glass", "text": "#FFFFFF" }
   }

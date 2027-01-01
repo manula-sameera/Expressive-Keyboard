@@ -349,9 +349,9 @@ object HapticsEngine {
         val out = java.io.File(userKeySoundDir(context), fileName)
         context.contentResolver.openInputStream(uri)?.use { input ->
             val bytes = input.readBytes()
-            require(bytes.size in 1..1_048_576) { "Нужен файл до 1 МБ" }
+            require(bytes.size in 1..1_048_576) { tr("Нужен файл до 1 МБ") }
             out.writeBytes(bytes)
-        } ?: error("Не удалось открыть аудиофайл")
+        } ?: error(tr("Не удалось открыть аудиофайл"))
         fileName
     }
 

@@ -164,12 +164,12 @@ object ThemeAssets {
             ?.takeIf { it.isNotBlank() }
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "key_sound.wav"
-        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)) { "Не удалось открыть аудиофайл" }.use { input ->
+        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)) { tr("Не удалось открыть аудиофайл") }.use { input ->
             val out = ByteArrayOutputStream()
             PluginArchive.copy(input, out, maxBytes.toLong())
             out.toByteArray()
         }
-        require(bytes.isNotEmpty()) { "Аудиофайл пустой" }
+        require(bytes.isNotEmpty()) { tr("Аудиофайл пустой") }
         displayName to Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
@@ -198,10 +198,10 @@ object ThemeAssets {
             }
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            requireNotNull(context.contentResolver.openInputStream(uri)) { "Не удалось открыть изображение" }.use {
+            requireNotNull(context.contentResolver.openInputStream(uri)) { tr("Не удалось открыть изображение") }.use {
                 BitmapFactory.decodeStream(it, null, bounds)
             }
-            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Не удалось декодировать изображение" }
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { tr("Не удалось декодировать изображение") }
             var sample = 1
             while (max(bounds.outWidth / (sample * 2), bounds.outHeight / (sample * 2)) >= limit) {
                 sample *= 2
@@ -210,9 +210,9 @@ object ThemeAssets {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val raw = requireNotNull(context.contentResolver.openInputStream(uri)) { "Не удалось открыть изображение" }.use {
+            val raw = requireNotNull(context.contentResolver.openInputStream(uri)) { tr("Не удалось открыть изображение") }.use {
                 BitmapFactory.decodeStream(it, null, opts)
-            } ?: error("Не удалось декодировать изображение")
+            } ?: error(tr("Не удалось декодировать изображение"))
             scaleDownIfNeeded(raw, limit)
         }
         try {
@@ -220,7 +220,7 @@ object ThemeAssets {
             val usePng = bitmap.hasAlpha() && hasTransparentPixels(bitmap)
             val format = if (usePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
             val quality = if (usePng) 100 else jpegQuality.coerceIn(10, 100)
-            require(bitmap.compress(format, quality, out)) { "Не удалось сжать изображение" }
+            require(bitmap.compress(format, quality, out)) { tr("Не удалось сжать изображение") }
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } finally {
             bitmap.recycle()
@@ -238,18 +238,18 @@ object ThemeAssets {
             ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
             ?: "custom_font.ttf"
 
-        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)) { "Не удалось открыть файл шрифта" }.use { input ->
+        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)) { tr("Не удалось открыть файл шрифта") }.use { input ->
             val out = ByteArrayOutputStream()
             PluginArchive.copy(input, out, maxBytes.toLong())
             out.toByteArray()
         }
-        require(bytes.isNotEmpty()) { "Файл шрифта пустой" }
+        require(bytes.isNotEmpty()) { tr("Файл шрифта пустой") }
 
         val temp = File.createTempFile("theme_font_validate_", ".ttf", context.cacheDir)
         try {
             temp.writeBytes(bytes)
             val validated = AndroidTypeface.Builder(temp).build()
-            requireNotNull(validated) { "Файл не является корректным шрифтом (.ttf/.otf)" }
+            requireNotNull(validated) { tr("Файл не является корректным шрифтом (.ttf/.otf)") }
         } finally {
             temp.delete()
         }
@@ -292,7 +292,7 @@ object ThemeAssets {
                         archivedFile.inputStream().use { it.copyTo(zip) }
                     } else {
                         val bytes = resolveBytes(context, pluginId, rawValue, PluginArchive.MAX_ZIP)
-                            ?: error("Не удалось прочитать ресурс «$entryName»")
+                            ?: error(tr("Не удалось прочитать ресурс «{0}»", entryName))
                         zip.write(bytes)
                     }
                     zip.closeEntry()

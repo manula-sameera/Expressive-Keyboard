@@ -184,9 +184,9 @@ internal fun LongPressPage(settings: KeyboardSettings) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(label, { label = it.trim().take(4) }, Modifier.fillMaxWidth(),
-                        label = { Text(tr("Клавиша")) }, singleLine = true, placeholder = { Text("г") })
+                        label = { Text(tr("Клавиша")) }, singleLine = true, placeholder = { Text(if (I18n.isEnglish) "e" else "г") })
                     OutlinedTextField(symbols, { symbols = it.take(80) }, Modifier.fillMaxWidth(),
-                        label = { Text(tr("Символы")) }, placeholder = { Text("ғ г") })
+                        label = { Text(tr("Символы")) }, placeholder = { Text(if (I18n.isEnglish) "é ê" else "ғ г") })
                     Text(tr("Первый символ вводится при удержании без сдвига."),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     if (original.isNotEmpty()) {

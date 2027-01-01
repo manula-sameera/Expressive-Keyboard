@@ -1078,7 +1078,7 @@ private fun BundledFontCard() {
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
-                            text = "Аа Бб Вв · Aa Bb Cc · 012345",
+                            text = if (I18n.isEnglish) "Aa Bb Cc Dd Ee · 012345" else "Аа Бб Вв · Aa Bb Cc · 012345",
                             fontFamily = decodedFamily ?: FontFamily.Default,
                             fontSize = 18.sp,
                             color = cs.onSurface,

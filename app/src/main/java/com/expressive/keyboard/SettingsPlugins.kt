@@ -183,7 +183,7 @@ internal fun PluginsPage() {
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.assets.open("examples/my-mod.js").use { it.readBytes() }
+                    val bytes = context.assets.open(if (I18n.isEnglish) "examples/my-mod-en.js" else "examples/my-mod.js").use { it.readBytes() }
                     context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
                 }.isSuccess
             }
@@ -196,7 +196,7 @@ internal fun PluginsPage() {
     val exampleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(PluginRepository.EXAMPLE.toByteArray()) } }.isSuccess
+                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write((if (I18n.isEnglish) PluginRepository.EXAMPLE_EN else PluginRepository.EXAMPLE).toByteArray()) } }.isSuccess
             }
             Toast.makeText(context, if (ok) tr("Пример сохранён — отредактируйте и импортируйте") else tr("Не удалось сохранить"), Toast.LENGTH_SHORT).show()
         }
@@ -439,7 +439,7 @@ internal fun PluginCard(p: KeyboardPlugin, expanded: Boolean, onExpand: () -> Un
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(tr(p.name), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (p.usesNetwork) Icon(Icons.Rounded.Public, "Использует сеть", tint = cs.tertiary, modifier = Modifier.size(16.dp))
+                        if (p.usesNetwork) Icon(Icons.Rounded.Public, tr("Использует сеть"), tint = cs.tertiary, modifier = Modifier.size(16.dp))
                     }
                     Text(
                         listOf("v${p.version}", p.author, p.summary).filter { it.isNotBlank() }.joinToString(" · "),

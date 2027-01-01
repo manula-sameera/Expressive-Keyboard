@@ -1930,7 +1930,7 @@ object ThemeStudio {
 
     fun error(): String? = runCatching {
         val o = JSONObject(json)
-        val skinObj = o.optJSONObject("skin") ?: throw IllegalArgumentException("нет блока skin")
+        val skinObj = o.optJSONObject("skin") ?: throw IllegalArgumentException(tr("нет блока skin"))
         SkinParser.parse(skinObj)
         null
     }.getOrElse { it.message ?: tr("ошибка") }
