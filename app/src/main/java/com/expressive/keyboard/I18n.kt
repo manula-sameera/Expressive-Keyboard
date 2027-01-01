@@ -901,7 +901,7 @@ internal val EN_STRINGS: Map<String, String> = hashMapOf(
     "Нужен доступ к микрофону" to "Microphone access is needed",
     "Распознавание речи недоступно на устройстве" to "Speech recognition isn't available on this device",
     "Не удалось запустить распознавание" to "Couldn't start recognition",
-    "«{0}» удалено из выученных слов" to "“{0}” removed from learned words",
+    "Убрать «{0}»?" to "Remove “{0}”?",
     "Поле не принимает GIF — вставлена ссылка" to "The field doesn't accept GIFs — a link was inserted",
     // эмодзи
     "Смайлы и эмоции" to "Smileys & emotion",

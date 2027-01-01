@@ -1776,6 +1776,7 @@ class ComposeKeyboardService : InputMethodService(),
         resetGlidePreviewState()
         glides.cancel()
         editRevision++
+        kb.forgetOffer = ""
         composingContext = null
         contextAtCursor = null
         DynamicZones.disable()
@@ -3033,6 +3034,7 @@ class ComposeKeyboardService : InputMethodService(),
     }
 
     override fun keyDown(key: KeyModel) {
+        if (kb.forgetOffer.isNotEmpty()) kb.forgetOffer = ""
         if (composing.isNotEmpty() && systemSpellAllowed() &&
             (key.type == KeyType.SPACE || key.type == KeyType.ENTER ||
                 (key.type == KeyType.CHARACTER && key.label.singleOrNull()?.let { it in ".,!?:;،؟؛" } == true))
@@ -4920,10 +4922,28 @@ class ComposeKeyboardService : InputMethodService(),
     override fun forgetSuggestion(word: String) {
         if (word.isBlank()) return
         HapticsEngine.tick(this, inputView, settings)
-        WordPredictorEngine.forget(kb.language, word)
-        if (Cjk.isCjk(kb.language.composer)) CjkUser.forget(kb.language, word)
-        Toast.makeText(this, tr("«{0}» удалено из выученных слов", word), Toast.LENGTH_SHORT).show()
+        // вопрос рисуем в самой клавиатуре: Toast от клавиатуры Android 13+ не показывает, если у приложения нет
+        // разрешения на уведомления (а его мы не просим), — казалось, что удержание ничего не делает
+        kb.forgetOffer = word
+    }
+
+    override fun confirmForget() {
+        val word = kb.forgetOffer
+        kb.forgetOffer = ""
+        if (word.isEmpty()) return
+        HapticsEngine.tick(this, inputView, settings)
+        if (Cjk.isCjk(kb.language.composer)) {
+            WordPredictorEngine.forget(kb.language, word)
+            CjkUser.forget(kb.language, word)
+        } else {
+            WordPredictorEngine.hideWord(kb.language, word)
+            typedCorrection?.invalidate()
+        }
         schedulePredictions()
+    }
+
+    override fun dismissForget() {
+        kb.forgetOffer = ""
     }
 
     override fun runScriptButton(pluginId: String, id: String) {

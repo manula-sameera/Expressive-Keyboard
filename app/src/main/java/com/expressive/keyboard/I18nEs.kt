@@ -804,7 +804,7 @@ internal val ES_STRINGS: Map<String, String> = hashMapOf(
     "Нужен доступ к микрофону" to "Se necesita acceso al micrófono",
     "Распознавание речи недоступно на устройстве" to "El reconocimiento de voz no está disponible en este dispositivo",
     "Не удалось запустить распознавание" to "No se pudo iniciar el reconocimiento",
-    "«{0}» удалено из выученных слов" to "«{0}» eliminada de las palabras aprendidas",
+    "Убрать «{0}»?" to "¿Quitar «{0}»?",
     "Поле не принимает GIF — вставлена ссылка" to "El campo no acepta GIF: se insertó un enlace",
     "Смайлы и эмоции" to "Emoticonos y emociones",
     "Люди" to "Personas",

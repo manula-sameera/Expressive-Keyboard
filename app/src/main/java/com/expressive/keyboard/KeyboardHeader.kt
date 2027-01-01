@@ -152,7 +152,7 @@ import kotlin.random.Random
 // ============================================================================
 
 /** Что сейчас в строке над клавиатурой. */
-internal enum class HeaderMode { AI_STATUS, VOICE_LIGHT, TOOLS, CANDIDATES, SMS_CODE, INLINE, OFFER, CALCULATION, SUGGESTIONS }
+internal enum class HeaderMode { AI_STATUS, VOICE_LIGHT, TOOLS, FORGET, CANDIDATES, SMS_CODE, INLINE, OFFER, CALCULATION, SUGGESTIONS }
 
 internal fun shouldShowHeaderBar(
     state: KeyboardState,
@@ -190,6 +190,7 @@ internal fun HeaderBar(
     val hasToolbarItems = rememberHasToolbarItems(settings)
     val candidates = state.candidates
     val showCandidates = candidates.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen
+    val forgetting = state.forgetOffer.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen
     // код из SMS живёт пять минут и нужен прямо сейчас — он важнее всего, кроме иероглифов
     val smsCode = settings.smsCodeHint && state.smsCodeReady && state.codeField &&
         panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates
@@ -354,6 +355,7 @@ internal fun HeaderBar(
             contentAlignment = Alignment.Center
         ) {
             val mode = when {
+                forgetting -> HeaderMode.FORGET
                 smsCode -> HeaderMode.SMS_CODE
                 showAiHeader -> HeaderMode.AI_STATUS
                 showLightVoiceHeader -> HeaderMode.VOICE_LIGHT
@@ -405,6 +407,7 @@ internal fun HeaderBar(
                     )
                     HeaderMode.TOOLS -> ToolbarPill(state, actions, settings, palette)
                     HeaderMode.CANDIDATES -> CandidateStrip(candidates, actions, palette, font)
+                    HeaderMode.FORGET -> ForgetWordStrip(state.forgetOffer, actions, palette, font)
                     HeaderMode.SMS_CODE -> SmsCodeStrip(actions, palette, font)
                     HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it, state.inlineTouch) }
                     HeaderMode.OFFER -> offer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
@@ -609,7 +612,7 @@ internal fun SuggestionStrip(chips: List<SuggestionChipModel>, actions: Keyboard
                         indication = null,
                         enabled = !chip.isEmpty,
                         // долгое нажатие — забыть выученное слово
-                        onLongClick = { if (!chip.isEmoji) actions.forgetSuggestion(chip.commitWord) }
+                        onLongClick = { if (chip.canForget) actions.forgetSuggestion(chip.commitWord) }
                     ) { actions.pickSuggestion(chip) }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center
@@ -2645,6 +2648,31 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
     }
 }
 
+/** Удержали подсказку: «Убрать «слово»?» с кнопкой «Убрать»; ✕ или любая клавиша — оставить. */
+@Composable
+internal fun ForgetWordStrip(word: String, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+    // пока строка уходит с экрана, слово уже сброшено — дорисовываем последнее
+    val last = remember { mutableStateOf(word) }
+    if (word.isNotEmpty()) last.value = word
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            tr("Убрать «{0}»?", last.value),
+            color = palette.onFunc, fontFamily = font, fontSize = 14.sp, lineHeight = 17.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        )
+        Box(
+            Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(palette.accent)
+                .clickable { actions.confirmForget() }.padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) { Text(tr("Убрать"), color = palette.onAccent, fontFamily = font, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+        Spacer(Modifier.width(4.dp))
+        Box(
+            Modifier.size(34.dp).clip(CircleShape).clickable { actions.dismissForget() },
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Close, tr("Отмена"), tint = palette.onFunc.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+    }
+}
+
 /** Пришло SMS с кодом: нажатие открывает окно согласия Google и вставляет код, ✕ убирает. */
 @Composable
 internal fun SmsCodeStrip(actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
@@ -2701,7 +2729,7 @@ internal fun PlainSuggestionStrip(
                         interactionSource = interaction,
                         indication = null,
                         enabled = !chip.isEmpty,
-                        onLongClick = { if (!chip.isEmoji) actions.forgetSuggestion(chip.commitWord) }
+                        onLongClick = { if (chip.canForget) actions.forgetSuggestion(chip.commitWord) }
                     ) { actions.pickSuggestion(chip) }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center

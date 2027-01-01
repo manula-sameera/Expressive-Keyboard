@@ -177,6 +177,8 @@ class KeyboardState {
     /** Подсказки автозаполнения (пароли, логины из Google Паролей и т. п.) — готовые View от системы. */
     var inlineSuggestions by mutableStateOf<List<View>>(emptyList())
     internal val inlineTouch = InlineChipTouch()
+    /** Слово, которое удержали в подсказках: вместо них — вопрос «убрать?». Пусто — вопроса нет. */
+    var forgetOffer by mutableStateOf("")
     /** Пришло SMS с кодом: предлагаем вставить (сам код клавиатура узнаёт только после согласия в окне Google). */
     var smsCodeReady by mutableStateOf(false)
     /** Поле похоже на поле для кода (цифры или подсказка «код»). */
@@ -280,8 +282,11 @@ interface KeyboardActions {
     fun runScriptButton(pluginId: String, id: String)
     fun removeClip(text: String)
     fun togglePinClip(text: String)
-    /** Долгое нажатие на подсказку: забыть выученное слово. */
+    /** Долгое нажатие на подсказку: спросить, убрать ли слово. */
     fun forgetSuggestion(word: String)
+    /** «Убрать» в этом вопросе. */
+    fun confirmForget() {}
+    fun dismissForget() {}
     /** Выбор варианта иероглифов/каны из ленты. */
     fun pickCandidate(index: Int) {}
     /** Вставить запись буфера: текст или картинку. */
@@ -386,6 +391,8 @@ internal class SafeActions(private val a: KeyboardActions, private val onError: 
     override fun removeClip(text: String) = guard { a.removeClip(text) }
     override fun togglePinClip(text: String) = guard { a.togglePinClip(text) }
     override fun forgetSuggestion(word: String) = guard { a.forgetSuggestion(word) }
+    override fun confirmForget() = guard { a.confirmForget() }
+    override fun dismissForget() = guard { a.dismissForget() }
     override fun pickCandidate(index: Int) = guard { a.pickCandidate(index) }
     override fun commitClip(entry: String) = guard { a.commitClip(entry) }
     override fun quickPasteClipboard() = guard { a.quickPasteClipboard() }

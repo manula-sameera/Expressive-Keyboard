@@ -174,6 +174,9 @@ data class SuggestionChipModel(
     val isOtherLanguage: Boolean = false
 ) {
     val isEmpty: Boolean get() = commitWord.isEmpty() && !isUndo
+    /** Это слово, которое можно убрать удержанием, а не кнопка отмены, пример, эмодзи или сокращение. */
+    val canForget: Boolean get() = !isEmoji && !isUndo && !isCalculation &&
+        commitWord.any { it.isLetter() } && commitWord.all(WordPredictorEngine::isWordChar)
 
     companion object {
         val EMPTY = SuggestionChipModel("", "")
@@ -213,6 +216,7 @@ object WordPredictorEngine {
     private const val KEY_WORDS = "user_words"
     private const val KEY_BIGRAMS = "user_bigrams"
     private const val KEY_TRIGRAMS = "user_trigrams"
+    private const val KEY_HIDDEN = "hidden_words"
 
     /** "ru:слово" → сколько раз набрано (см. LEARNED). */
     private val userWords = ConcurrentHashMap<String, Int>()
@@ -251,6 +255,55 @@ object WordPredictorEngine {
     private val neuralContextLocal = ThreadLocal<String>()
     private val neuralScorerLocal = ThreadLocal<((String) -> Float)?>()
     private val useNeuralInContextLocal = ThreadLocal<Boolean>()
+
+    /** Слова, которые пользователь убрал из подсказок: learnId языка → слова. */
+    private val hiddenWords = ConcurrentHashMap<String, MutableSet<String>>()
+
+    private fun isHidden(lang: KeyboardLanguage, lower: String): Boolean = hiddenWords[lang.learnId]?.contains(lower) == true
+
+    /**
+     * «Убрать из подсказок»: слово забывается и больше не предлагается и не выучивается само — даже если оно есть
+     * в словаре. Вернуть его можно явно: оставить «как есть» в подсказках или добавить в «Мой словарь».
+     */
+    fun hideWord(lang: KeyboardLanguage, word: String) {
+        val w = lookupForm(word.trim(), lang)
+        if (w.isEmpty()) return
+        forget(lang, word)
+        // слово чужого алфавита (කෑම на английской раскладке) пришло с другого языка — убрать и там
+        val foreign = w.any { it.isLetter() && it.code >= 0x250 } && typesLatin(lang) && lang.learnId != "si"
+        val langs = if (foreign) listOf(lang) + crossSources else listOf(lang)
+        for (l in langs) {
+            if (l.learnId != lang.learnId) forget(l, word)
+            hiddenWords.computeIfAbsent(l.learnId) { ConcurrentHashMap.newKeySet() }.add(w)
+        }
+        saveHidden()
+    }
+
+    private fun unhide(lang: KeyboardLanguage, lower: String) {
+        if (hiddenWords[lang.learnId]?.remove(lower) == true) saveHidden()
+    }
+
+    private fun hiddenJson(): String = JSONObject().also { json ->
+        for ((id, words) in hiddenWords) if (words.isNotEmpty()) json.put(id, org.json.JSONArray(words.toList()))
+    }.toString()
+
+    private fun saveHidden() {
+        val app = appContext ?: return
+        app.getSharedPreferences(DATA_PREFS, Context.MODE_PRIVATE).edit().putString(KEY_HIDDEN, hiddenJson()).apply()
+    }
+
+    /** Добавляет к убранным словам записанные в [raw]. */
+    private fun readHidden(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        runCatching {
+            val json = JSONObject(raw)
+            for (id in json.keys()) {
+                val a = json.getJSONArray(id)
+                val set = hiddenWords.computeIfAbsent(id) { ConcurrentHashMap.newKeySet() }
+                for (i in 0 until a.length()) set.add(a.getString(i))
+            }
+        }
+    }
 
     private fun indexUserWord(langId: String, word: String, count: Int) {
         if (word.isEmpty()) return
@@ -838,6 +891,7 @@ object WordPredictorEngine {
                     bigramsRaw = legacy.getString("user_learned_bigrams_v7", null)
                     if (wordsRaw != null) legacy.edit().remove("user_learned_words_v7").remove("user_learned_bigrams_v7").apply()
                 }
+                readHidden(data.getString(KEY_HIDDEN, null))
                 parseInto(wordsRaw, userWords)
                 parseInto(bigramsRaw, userBigrams)
                 parseInto(data.getString(KEY_TRIGRAMS, null), userTrigrams)
@@ -1271,7 +1325,7 @@ object WordPredictorEngine {
     /** Сырые данные выученного (для резервной копии): слова, пары слов, «Мой словарь». */
     fun exportUserData(context: Context): Map<String, String> {
         val data = context.applicationContext.getSharedPreferences(DATA_PREFS, Context.MODE_PRIVATE)
-        return listOf(KEY_WORDS, KEY_BIGRAMS, KEY_MY_WORDS).mapNotNull { k -> data.getString(k, null)?.let { k to it } }.toMap()
+        return listOf(KEY_WORDS, KEY_BIGRAMS, KEY_MY_WORDS, KEY_HIDDEN).mapNotNull { k -> data.getString(k, null)?.let { k to it } }.toMap()
     }
 
     /**
@@ -1295,6 +1349,11 @@ object WordPredictorEngine {
                 .putString(KEY_WORDS, JSONObject(fw.toMap()).toString())
                 .putString(KEY_BIGRAMS, JSONObject(fb.toMap()).toString())
                 .commit()
+        }
+        raw[KEY_HIDDEN]?.let {
+            readHidden(data.getString(KEY_HIDDEN, null))
+            readHidden(it)
+            saveHidden()
         }
         if (started) {
             w.forEach { (k, v) -> userWords.merge(k, v, ::maxOf) }
@@ -1396,7 +1455,7 @@ object WordPredictorEngine {
         return object : SinglishInput.Lexicon {
             override val contextKey: String = if (scorer != null) context else ""
             override fun contextBonus(word: String): Double = scorer?.invoke(word)?.toDouble() ?: 0.0
-            override fun rank(word: String): Int = if (learned(lang, word)) 0 else d.rankOf(word)
+            override fun rank(word: String): Int = if (isHidden(lang, word)) -1 else if (learned(lang, word)) 0 else d.rankOf(word)
             override fun hasPrefix(prefix: String): Boolean {
                 val sorted = d.sorted
                 var lo = 0
@@ -1445,6 +1504,11 @@ object WordPredictorEngine {
     fun learn(lang: KeyboardLanguage, previous: String, word: String, boost: Int = 1, previous2: String = "") {
         val w = lookupForm(word.trim(), lang)
         if (w.length < 2 || !w.all(::isWordChar)) return
+        if (isHidden(lang, w)) {
+            // убранное слово само не возвращается — только явным выбором
+            if (boost < LEARNED) return
+            unhide(lang, w)
+        }
         val k = uKey(lang, w)
         val prevCount = userWords[k] ?: 0
         val newCount = prevCount + boost
@@ -1478,7 +1542,8 @@ object WordPredictorEngine {
 
     /** Забыть слово (долгое нажатие на подсказку). */
     fun forget(lang: KeyboardLanguage, word: String) {
-        val w = word.trim().lowercase()
+        // та же форма слова, что и в learn(): иначе ключ не совпадал и слово оставалось
+        val w = lookupForm(word.trim(), lang)
         val removedCount = userWords.remove(uKey(lang, w)) ?: 0
         unindexUserWord(lang.learnId, w)
         if (removedCount > 0) {
@@ -1557,6 +1622,8 @@ object WordPredictorEngine {
         userBigramsByPrev.clear()
         userTrigramsByPrev.clear()
         typoLike.clear()
+        hiddenWords.clear()
+        saveHidden()
         userWordsVersion.incrementAndGet()
         glideStructureVersion.incrementAndGet()
         trimMemory()
@@ -2340,7 +2407,7 @@ object WordPredictorEngine {
         for (i in idx) {
             if (checked++ and 63 == 0) checkCancelled()
             val w = d.words[i]
-            if (abs(w.length - lower.length) > maxLenDiff || w == lower) continue
+            if (abs(w.length - lower.length) > maxLenDiff || w == lower || isHidden(lang, w)) continue
             val cost = editCost(lang, lower, w, maxCost, touches)
             if (cost > maxCost) continue
             val score = cost + freqCost(i) - userBonus(lang, w) - contextBonus(lang, p, w)
@@ -2517,7 +2584,7 @@ object WordPredictorEngine {
                 val w = d.sorted[i++]
                 if (!w.startsWith(v)) break
                 seen++
-                if (w.startsWith(lower)) continue
+                if (w.startsWith(lower) || isHidden(lang, w)) continue
                 val r = d.rank[w] ?: continue
                 if (r < r1) { w2 = w1; r2 = r1; w1 = w; r1 = r } else if (r < r2) { w2 = w; r2 = r }
             }
@@ -3226,6 +3293,7 @@ object WordPredictorEngine {
             }
         }
         val text = fix?.text ?: return null
+        if (isHidden(lang, text.lowercase())) return null
         if (lang.baseId == "ru" && lower != text && lower.replace('ё', 'е') == text.replace('ё', 'е')) return null
         if (clean.first().isUpperCase() && !fix.confident) return null
         return fix.copy(text = applyCase(properCase(lang, text), clean.first().isUpperCase(), false))
@@ -3405,6 +3473,7 @@ object WordPredictorEngine {
             } ?: continue
             // своё частое слово важнее: «the» на английской остаётся без сингальской подсказки
             if (knownRank >= 0 && hit.rank >= knownRank) continue
+            if (isHidden(lang, hit.word) || isHidden(src, hit.word)) continue
             if (best == null || better(hit, best)) best = hit
         }
         return best
@@ -3582,7 +3651,7 @@ object WordPredictorEngine {
         } else emptySet()
         return scored.entries
             .asSequence()
-            .filter { (w, _) -> diacriticFolded.isEmpty() || w !in diacriticFolded }
+            .filter { (w, _) -> (diacriticFolded.isEmpty() || w !in diacriticFolded) && !isHidden(lang, w) }
             .sortedBy { it.value }
             .take(limit)
             .map { properCase(lang, it.key) }
@@ -3658,7 +3727,7 @@ object WordPredictorEngine {
         val sysTrusted = sys != null && (systemFalsePositives[lang.id]?.size ?: 0) < 3
         // варианты системной проверки — только для неизвестного слова, когда системный спеллчекер не ошибается на частых словах
         val sysAlt = if (!known && sysTrusted && sys.typo) {
-            sys.suggestions.filter { sameScript(lang, it) }.map { applyCase(it, cap, allCaps) }.filter { it != clean && it != fix }
+            sys.suggestions.filter { sameScript(lang, it) && !isHidden(lang, it.lowercase()) }.map { applyCase(it, cap, allCaps) }.filter { it != clean && it != fix }
         } else emptyList()
         // слово уже набрано целиком (курсор поставили на него): дописывать нечего, нужны исправления
         val exact = if (wholeWord && !known) emptyList() else completions(lower, lang, 3, prevLower)
@@ -3765,7 +3834,7 @@ object WordPredictorEngine {
             val scored = LinkedHashMap<String, Float>()
             fun addScore(raw: String, pts: Float) {
                 val w = raw.lowercase()
-                if (w.isBlank() || w == prev) return
+                if (w.isBlank() || w == prev || isHidden(lang, w)) return
                 scored[w] = (scored[w] ?: 0f) + pts
             }
             // личные тройки пользователя: O(1) выборка из индекса без сканирования всей карты
@@ -3854,7 +3923,7 @@ object WordPredictorEngine {
         // остальное — самые частые слова языка, чтобы строка подсказок не стояла пустой («…»)
         if (set.size < 3) {
             val starters = if (prev.isEmpty()) (SENTENCE_STARTERS[lang.id] ?: lang.dict?.let { SENTENCE_STARTERS[it] }).orEmpty() else emptyList()
-            for (w in starters) if (set.size < 3) set.add(w)
+            for (w in starters) if (set.size < 3 && !isHidden(lang, w.lowercase())) set.add(w)
             val top = d?.words
             if (top != null) {
                 // свои слова пользователя — не «самые частые слова языка» (если словарь не целиком из них)
@@ -3863,7 +3932,7 @@ object WordPredictorEngine {
                 while (set.size < 3 && i < min(top.size, 60)) {
                     val w = top[i++]
                     // огласовки — часть слова: раньше «මේ», «ඇති» (и любое слово хинди или тамильского с огласовкой) отсеивались
-                    if (w != prev && w.isNotBlank() && w.all(::isWordChar) && w.any { it.isLetter() } &&
+                    if (w != prev && !isHidden(lang, w) && w.isNotBlank() && w.all(::isWordChar) && w.any { it.isLetter() } &&
                         !(skipMine && d.mine.containsKey(w))
                     ) set.add(w)
                 }
