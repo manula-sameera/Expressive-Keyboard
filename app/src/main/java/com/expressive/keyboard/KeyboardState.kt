@@ -176,6 +176,7 @@ class KeyboardState {
     var emojiQuery by mutableStateOf("")
     /** Подсказки автозаполнения (пароли, логины из Google Паролей и т. п.) — готовые View от системы. */
     var inlineSuggestions by mutableStateOf<List<View>>(emptyList())
+    internal val inlineTouch = InlineChipTouch()
     /** Пришло SMS с кодом: предлагаем вставить (сам код клавиатура узнаёт только после согласия в окне Google). */
     var smsCodeReady by mutableStateOf(false)
     /** Поле похоже на поле для кода (цифры или подсказка «код»). */
