@@ -264,6 +264,19 @@ internal fun TypingPage(settings: KeyboardSettings, part: SettingsPage) {
             "Пришёл код — над клавишами появится кнопка. Google покажет сообщение и спросит разрешение; " +
                 "доступа к SMS у клавиатуры нет. Нужны сервисы Google Play.", settings.smsCodeHint
         ) { KeyboardPrefs.edit(context) { putBoolean("sms_code_hint", it) } }
+        // видно, сообщает ли Google о кодах вообще: без этого не понять, почему кнопки нет
+        if (settings.smsCodeHint) {
+            val at = SmsCodeStatus.lastCodeAt
+            val error = SmsCodeStatus.error
+            InfoCard(
+                Icons.Rounded.Info,
+                when {
+                    error != null -> tr("Google Play не следит за кодами: {0}", error)
+                    at > 0L -> tr("Последний код замечен в {0}", java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at)))
+                    else -> tr("После запуска клавиатуры кодов ещё не было. Коды в чатах RCS сюда не попадают: скопируйте их из уведомления.")
+                }
+            )
+        }
     }
     if (part == SettingsPage.GESTURES) SettingsSection("Удобства") {
         ToggleItem(Icons.Rounded.DataArray, "Парные скобки", "( [ { « сразу закрываются, курсор встаёт внутрь", settings.autoPair) {

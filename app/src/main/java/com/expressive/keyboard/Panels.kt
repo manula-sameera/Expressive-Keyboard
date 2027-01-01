@@ -939,7 +939,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
             ) {
                 if (secret != null) {
                     item(key = "secret_clip", span = { GridItemSpan(maxLineSpan) }) {
-                        SecretClipTile(actions, palette, font)
+                        SecretClipTile(remember(secret) { secret?.let(ClipDetect::isCode) == true }, actions, palette, font)
                     }
                 }
                 gridItems(items, key = { it }) { t ->
@@ -988,7 +988,7 @@ internal fun ClipboardPanel(state: KeyboardState, actions: KeyboardActions, sett
 
 /** Скрытая запись буфера: содержимое не показываем, нажатие — вставить, ✕ — убрать. */
 @Composable
-private fun SecretClipTile(actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
+private fun SecretClipTile(code: Boolean, actions: KeyboardActions, palette: KeyPalette, font: FontFamily) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(palette.onLetter.copy(alpha = 0.07f).compositeOver(palette.letter))
@@ -1003,7 +1003,7 @@ private fun SecretClipTile(actions: KeyboardActions, palette: KeyPalette, font: 
                 "••••••••", color = palette.onLetter, fontFamily = font,
                 fontSize = 16.sp, maxLines = 1
             )
-            Text(tr("Скрытое содержимое · нажмите, чтобы вставить"), color = palette.muted, fontFamily = font, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tr(if (code) "Код · нажмите, чтобы вставить" else "Скрытое содержимое · нажмите, чтобы вставить"), color = palette.muted, fontFamily = font, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
             Modifier.size(28.dp).clip(CircleShape).clickable { actions.removeSecretClip() },

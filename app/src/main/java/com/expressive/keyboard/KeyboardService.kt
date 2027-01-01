@@ -333,7 +333,12 @@ class ComposeKeyboardService : InputMethodService(),
     private val cjkPhrase = StringBuilder()
     private var cjkPieces = 0
 
-    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { syncClipboard() }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        syncClipboard()
+        // копирование кнопкой в уведомлении: пока открыта шторка, система может отдать пустую запись —
+        // а окно клавиатуры потом не показывается заново, и перечитать было некому
+        inputView?.postDelayed({ syncClipboard() }, 400L)
+    }
     private var clipboardPanelRetryJob: Job? = null
 
     /**
@@ -828,8 +833,8 @@ class ComposeKeyboardService : InputMethodService(),
     private fun watchSmsCode(info: EditorInfo?) {
         val type = info?.inputType ?: 0
         val hint = info?.hintText?.toString()
-        kb.codeField = SmsCodes.acceptsCode(type, hint)
-        if (settings.smsCodeHint && settings.showHeader && SmsCodes.shouldListen(type, hint)) smsCodes.listen()
+        kb.codeField = SmsCodes.acceptsCode(type, hint, info?.imeOptions ?: 0)
+        if (settings.smsCodeHint && settings.showHeader && SmsCodes.shouldListen(type)) smsCodes.listen()
     }
 
     override fun pasteSmsCode() {
@@ -847,7 +852,7 @@ class ComposeKeyboardService : InputMethodService(),
     /** Код вставляется только в то приложение, где нажали кнопку, и только в поле, похожее на поле для кода. */
     private fun commitPendingSmsCode() {
         val info = currentInputEditorInfo ?: return
-        if (!SmsCodes.acceptsCode(info.inputType, info.hintText?.toString())) return
+        if (!SmsCodes.acceptsCode(info.inputType, info.hintText?.toString(), info.imeOptions)) return
         val ic = currentInputConnection ?: return
         val code = SmsCodeBridge.take(info.packageName.orEmpty()) ?: return
         val typed = runCatching { ic.getTextBeforeCursor(code.length, 0) }.getOrNull()?.toString().orEmpty()
@@ -1034,6 +1039,8 @@ class ComposeKeyboardService : InputMethodService(),
             kb.openGeneration++
         }
         moveLifecycle(Lifecycle.State.RESUMED)
+        // окно только мигнуло (закрыли шторку уведомлений) — но код могли скопировать именно там
+        if (isTransientRefocus) syncClipboard()
         if (!isTransientRefocus) {
             voice.refreshPermission()
             syncClipboard()
@@ -4328,19 +4335,23 @@ class ComposeKeyboardService : InputMethodService(),
         } else Toast.makeText(this, tr("Не удалось вставить картинку"), Toast.LENGTH_SHORT).show()
     }
 
+    /** Из скрытого сообщения с кодом вставляется только код; пароль — как есть. */
+    private fun secretText(entry: String): String =
+        ClipDetect.detect(entry)?.takeIf { it.kind == ClipDetect.Kind.CODE && !it.whole }?.value ?: entry
+
     override fun pasteClipOffer() {
         val entry = kb.clipOffer ?: return
         // пароль вставляется как есть: ни в историю, ни в «недавние»
         if (kb.clipOfferSecret) {
             HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
-            if (commitEditorText(entry)) clearClipOffer()
+            if (commitEditorText(secretText(entry))) clearClipOffer()
         } else if (settings.clipboardHistory && !flags.isPassword && !settings.incognito) commitClip(entry)
     }
 
     override fun pasteSecretClip() {
         val entry = kb.secretClip ?: return
         HapticsEngine.keyPress(this, inputView, hapticsSettings(), false)
-        if (commitEditorText(entry) && kb.clipOfferSecret && kb.clipOffer == entry) clearClipOffer()
+        if (commitEditorText(secretText(entry)) && kb.clipOfferSecret && kb.clipOffer == entry) clearClipOffer()
     }
 
     override fun removeSecretClip() {
@@ -4836,7 +4847,9 @@ class ComposeKeyboardService : InputMethodService(),
         clearClipOffer()
     }
 
-    private fun isTemporaryClipOffer(entry: String): Boolean = kb.clipOfferSecret || ClipImages.isImage(entry)
+    // код через пять минут уже не нужен, а чипы автозаполнения он закрывает
+    private fun isTemporaryClipOffer(entry: String): Boolean =
+        kb.clipOfferSecret || ClipImages.isImage(entry) || ClipDetect.isCode(entry)
 
     private fun clearClipOffer() {
         kb.clipOffer = null
@@ -4977,7 +4990,11 @@ class ComposeKeyboardService : InputMethodService(),
     private fun offerSecretClip(): Boolean = runCatching {
         val clip = clipboardManager?.primaryClip ?: return false
         val desc = clip.description ?: return false
-        if (desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE") != true) return false
+        // код без этого флага, скопированный при открытом поле пароля (коды часто вводят в такие поля): раньше
+        // он пропадал. Предлагается так же — только в памяти. Остальное в поле пароля по-прежнему не трогаем
+        if (desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE") != true &&
+            !(flags.isPassword && kb.windowVisible && clip.getItemAt(0).text?.let { ClipDetect.isCode(it.toString()) } == true)
+        ) return false
         val stamp = if (Build.VERSION.SDK_INT >= 26) desc.timestamp else 0L
         if (stamp != 0L && stamp == lastClipStamp) return true
         val text = clip.getItemAt(0).coerceToText(this)?.toString()?.trim()

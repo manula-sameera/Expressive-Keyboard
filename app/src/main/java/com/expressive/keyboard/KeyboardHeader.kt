@@ -194,8 +194,13 @@ internal fun HeaderBar(
     val smsCode = settings.smsCodeHint && state.smsCodeReady && state.codeField &&
         panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates
     // пароли и логины от службы автозаполнения — пока ничего не набрано; потом уступают подсказкам слов
+    // только что скопированный код нужен прямо сейчас: чипы автозаполнения (хотя бы значок менеджера паролей
+    // есть почти в любом поле) раньше закрывали его, и казалось, что копирование не сработало
+    val copiedCode = !smsCode && !settings.incognito && !state.clipOfferCollapsed &&
+        (state.clipOfferSecret || settings.clipboardOfferPosition == "SUGGESTIONS" && settings.clipboardHistory && !state.passwordField) &&
+        remember(state.clipOffer) { state.clipOffer?.let(ClipDetect::isCode) == true }
     val inline = state.inlineSuggestions.takeIf {
-        it.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates && !smsCode &&
+        it.isNotEmpty() && panel == ActivePanel.KEYBOARD && !state.toolbarOpen && !showCandidates && !smsCode && !copiedCode &&
             state.suggestions.none { c -> !c.isEmpty && !c.isUndo && c.isKeepExact && c.isPrimary }
     }
     val visibleOffer = state.clipOffer.takeIf {
@@ -2576,12 +2581,13 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
     val image = !secret && ClipImages.isImage(entry)
     // код, ссылка, почта или телефон: считается один раз на запись, не на каждую перерисовку
     val found = remember(entry, secret) { if (secret || image) null else ClipDetect.detect(entry) }
+    val secretCode = remember(entry, secret) { secret && ClipDetect.isCode(entry) }
     val kindIcon = when (found?.kind) {
         ClipDetect.Kind.CODE -> Icons.Rounded.Pin
         ClipDetect.Kind.LINK -> Icons.Rounded.Link
         ClipDetect.Kind.EMAIL -> Icons.Rounded.AlternateEmail
         ClipDetect.Kind.PHONE -> Icons.Rounded.Phone
-        null -> Icons.Rounded.ContentPaste
+        null -> if (secretCode) Icons.Rounded.Pin else Icons.Rounded.ContentPaste
     }
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -2598,7 +2604,7 @@ internal fun ClipOfferStrip(entry: String, actions: KeyboardActions, palette: Ke
                 }
             }
             Text(
-                if (image) tr("Вставить картинку") else if (secret) tr("Вставить пароль") + "  ••••••••" else entry.replace('\n', ' '),
+                if (image) tr("Вставить картинку") else if (secret) tr(if (secretCode) "Вставить код" else "Вставить пароль") + "  ••••••••" else entry.replace('\n', ' '),
                 color = palette.onAccentSoft, fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
             )
