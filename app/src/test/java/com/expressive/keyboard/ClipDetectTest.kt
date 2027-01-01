@@ -48,4 +48,11 @@ class ClipDetectTest {
         assertNull(d("Just some words"))
         assertNull(d(""))
     }
+
+    @Test fun copiedCodes() {
+        assertEquals(true, ClipDetect.isCode("482913"))
+        assertEquals(true, ClipDetect.isCode("Your OTP is 482913"))
+        assertEquals(false, ClipDetect.isCode("hunter2pass"))
+        assertEquals(false, ClipDetect.isCode("+94 77 123 4567"))
+    }
 }

@@ -1,6 +1,7 @@
 package com.expressive.keyboard
 
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -39,11 +40,19 @@ class SmsCodeTest {
         assertTrue(SmsCodes.acceptsCode(number, null))
         assertTrue(SmsCodes.acceptsCode(number or InputType.TYPE_NUMBER_VARIATION_PASSWORD, ""))
         assertTrue(SmsCodes.acceptsCode(text, "Enter OTP"))
-        assertFalse(SmsCodes.acceptsCode(text, "Message"))
+        // one-line fields without a hint (web pages), but not chats, search or e-mail
+        assertTrue(SmsCodes.acceptsCode(text, null, EditorInfo.IME_ACTION_DONE))
+        assertTrue(SmsCodes.acceptsCode(text or InputType.TYPE_TEXT_VARIATION_PASSWORD, null))
+        assertFalse(SmsCodes.acceptsCode(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE, "Message"))
+        assertFalse(SmsCodes.acceptsCode(text, "Search", EditorInfo.IME_ACTION_SEARCH))
+        assertFalse(SmsCodes.acceptsCode(text, null, EditorInfo.IME_ACTION_SEND))
+        assertFalse(SmsCodes.acceptsCode(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, null))
         // the code is not pasted into the phone number field, but watching starts there
         assertFalse(SmsCodes.acceptsCode(phone, "Mobile number"))
-        assertTrue(SmsCodes.shouldListen(phone, "Mobile number"))
-        assertFalse(SmsCodes.shouldListen(text, "Message"))
+        assertTrue(SmsCodes.shouldListen(phone))
+        // the code may be sent from the e-mail or password field before it
+        assertTrue(SmsCodes.shouldListen(text or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
+        assertFalse(SmsCodes.shouldListen(0))
     }
 
     @Test fun startAlreadyTyped() {

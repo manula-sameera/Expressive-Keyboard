@@ -336,6 +336,9 @@ object ClipDetect {
     private val EMAIL = Regex("(?i)\\b[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}\\b")
     private val PHONE = Regex("(?<![\\w+(])\\+?\\(?\\d[\\d ()-]{5,}\\d(?![\\w])")
 
+    /** The text is a one-time code, or a message with one. */
+    fun isCode(raw: String): Boolean = detect(raw)?.kind == Kind.CODE
+
     fun detect(raw: String): Found? {
         val text = raw.trim()
         if (text.isEmpty() || ClipImages.isImage(raw)) return null

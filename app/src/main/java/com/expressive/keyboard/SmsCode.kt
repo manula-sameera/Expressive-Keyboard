@@ -10,9 +10,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.google.android.gms.auth.api.phone.SmsRetriever
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 
@@ -30,23 +36,37 @@ internal object SmsCodes {
     private val CODE_HINT = Regex("(?iu)\\b(otp|code|passcode|one[- ]?time|2fa|tac|verification)\\b|код|codigo|código|කේත|OTP")
     private val PHONE_HINT = Regex("(?iu)\\b(phone|mobile|tel|telephone)\\b|телефон|teléfono|දුරකථන")
 
-    /** The field may be asking for a code: any number field, or a text field that says so in its hint. */
-    fun acceptsCode(inputType: Int, hint: String?): Boolean {
+    /**
+     * The field may be asking for a code: a number field, a text field that says so in its hint, or any one-line
+     * text field (many apps and web pages use those for codes, without a hint the keyboard can see). Chats, search
+     * and e-mail fields are left alone. Only matters in the few minutes after a code has arrived.
+     */
+    fun acceptsCode(inputType: Int, hint: String?, imeOptions: Int = 0): Boolean {
         val h = hint.orEmpty()
         return when (inputType and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE -> !PHONE_HINT.containsMatchIn(h)
-            InputType.TYPE_CLASS_TEXT -> CODE_HINT.containsMatchIn(h)
+            InputType.TYPE_CLASS_TEXT -> CODE_HINT.containsMatchIn(h) || oneLine(inputType, imeOptions) && !PHONE_HINT.containsMatchIn(h)
             else -> false
         }
     }
 
+    private fun oneLine(inputType: Int, imeOptions: Int): Boolean {
+        if (inputType and (InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE) != 0) return false
+        val action = imeOptions and EditorInfo.IME_MASK_ACTION
+        if (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_SEND) return false
+        return when (inputType and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT,
+            InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE -> false
+            else -> true
+        }
+    }
+
     /**
-     * Where to start watching. Wider than [acceptsCode]: the message often arrives while the phone number field
-     * is still open, and Play services never reports messages that came before the request.
+     * Where to start watching: every text field. Play services never reports a message that came before the
+     * request, and the code is often sent from the field before it (phone number, e-mail, password).
      */
-    fun shouldListen(inputType: Int, hint: String?): Boolean =
-        (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_PHONE ||
-            (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER || acceptsCode(inputType, hint)
+    fun shouldListen(inputType: Int): Boolean = inputType and InputType.TYPE_MASK_CLASS != 0
 
     // "@bank.com #482913": the last line of messages made for browsers
     private val WEB_OTP = Regex("(?m)^@\\S+ #([A-Za-z0-9]{4,10})\\b")
@@ -89,6 +109,14 @@ internal object SmsCodes {
         if (typed.isNotEmpty() && typed.length < code.length && code.startsWith(typed)) code.substring(typed.length) else code
 }
 
+/** What the settings page says about SMS codes: shows whether Google is reporting them at all. Memory only. */
+internal object SmsCodeStatus {
+    /** Wall clock time of the last code message reported by Play services; 0 — none yet. */
+    var lastCodeAt by mutableLongStateOf(0L)
+    /** Why Play services refused to watch; null — it agreed, or was not asked yet. */
+    var error by mutableStateOf<String?>(null)
+}
+
 /** Asks Play services to watch for a code and tells the keyboard when one arrives. */
 internal class SmsCodeListener(private val context: Context, private val onReady: (Boolean) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -115,6 +143,7 @@ internal class SmsCodeListener(private val context: Context, private val onReady
             if (target != null && target != GMS) return
             consent = ask
             receivedAt = SystemClock.elapsedRealtime()
+            SmsCodeStatus.lastCodeAt = System.currentTimeMillis()
             main.removeCallbacks(expire)
             main.postDelayed(expire, LIFE_MS)
             onReady(true)
@@ -136,7 +165,15 @@ internal class SmsCodeListener(private val context: Context, private val onReady
                 registered = true
             }
             SmsRetriever.getClient(context).startSmsUserConsent(null)
-        }
+                .addOnSuccessListener { SmsCodeStatus.error = null }
+                .addOnFailureListener(::failed)
+        }.onFailure(::failed)
+    }
+
+    /** Not watching after all: the next field tries again. */
+    private fun failed(e: Throwable) {
+        startedAt = 0L
+        SmsCodeStatus.error = (e as? ApiException)?.let { CommonStatusCodes.getStatusCodeString(it.statusCode) } ?: e.javaClass.simpleName
     }
 
     /** Google's window for the waiting message; it can be opened once. */
