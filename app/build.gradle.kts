@@ -66,8 +66,8 @@ android {
         minSdk = 26
         targetSdk = 36
         buildConfigField("boolean", "IS_PLAY_BUILD", isPlayBuild.toString())
-        versionCode = 67
-        versionName = "11.19.1"
+        versionCode = 68
+        versionName = "11.19.2"
         vectorDrawables {
             useSupportLibrary = true
         }
