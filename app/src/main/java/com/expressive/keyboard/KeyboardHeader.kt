@@ -601,7 +601,7 @@ internal fun SuggestionStrip(chips: List<SuggestionChipModel>, actions: Keyboard
             Box(
                 modifier = Modifier
                     // длинное слово получает больше места, короткие соседи — меньше
-                    .weight((if (primary) 1.15f else 1f) * chipWeight(chip))
+                    .weight((if (primary) 1.15f else 1f) * chipWeight(chip, font))
                     .height(40.dp)
                     .chipBackground(chipFill, if (primary) palette.accentSoft else palette.func, RoundedCornerShape(corner))
                     .combinedClickable(
@@ -2692,7 +2692,7 @@ internal fun PlainSuggestionStrip(
             val down by interaction.collectIsPressedAsState()
             Box(
                 modifier = Modifier
-                    .weight(chipWeight(chip))
+                    .weight(chipWeight(chip, font))
                     .fillMaxHeight()
                     .padding(vertical = 2.dp)
                     .clip(CircleShape)
@@ -3138,12 +3138,33 @@ internal fun ToolText(text: String, tint: Color, onClick: () -> Unit) {
     }
 }
 
-/** Доля ширины подсказки: длинное слово (до 1,8×) теснит короткие, чтобы не обрезаться. */
-private fun chipWeight(chip: SuggestionChipModel): Float =
-    if (chip.isEmpty) 0.8f else (chip.displayText.length / 7f).coerceIn(1f, 1.8f)
+/** Есть ли буквы индийских и других письменностей (сингальская, тамильская, тайская…), где ширину по числу знаков не угадать. */
+private fun hasWideScript(text: String): Boolean = text.any { it in '\u0590'..'\u1DFF' }
 
 /**
- * Подсказка целиком: если слово не влезает, шрифт плавно уменьшается (до 10 sp), и только потом — «…».
+ * Доля ширины подсказки: длинное слово теснит короткие, чтобы не обрезаться. Латиницу и кириллицу считаем
+ * по буквам (до 1,8×), а остальные письменности меряем: у сингальского слова из 11 знаков ширина бывает
+ * и 65, и 125 dp, и по числу знаков три соседа получали бы места поровну.
+ */
+@Composable
+private fun chipWeight(chip: SuggestionChipModel, font: FontFamily): Float {
+    if (chip.isEmpty) return 0.8f
+    val text = chip.displayText
+    if (chip.isEmoji || !hasWideScript(text)) return (text.length / 7f).coerceIn(1f, 1.8f)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(1)
+    return remember(text, font, measurer) {
+        fun width(s: String) = measurer.measure(
+            s, androidx.compose.ui.text.TextStyle(fontFamily = font, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+            softWrap = false, maxLines = 1
+        ).size.width.toFloat()
+        // эталон — семь латинских букв, как в формуле выше
+        (width(text) / width("nnnnnnn").coerceAtLeast(1f)).coerceIn(1f, 2.4f)
+    }
+}
+
+/**
+ * Подсказка целиком: если слово не влезает, шрифт плавно уменьшается (до 10 sp, у сингальских
+ * и других широких письменностей — до 8 sp), и только потом — «…».
  * Раньше длинные подсказки просто обрезались.
  */
 @Composable
@@ -3153,8 +3174,30 @@ private fun FitText(text: String, color: Color, font: FontFamily, maxSize: Float
         style = androidx.compose.ui.text.TextStyle(color = color, fontFamily = font, fontWeight = weight, fontSize = maxSize.sp, shadow = shadow),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        autoSize = if (text.length >= 11) {
-            androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = maxSize.sp, stepSize = 1.sp)
-        } else null
+        autoSize = remember(text, maxSize) { ShrinkToFit(maxSize.toInt(), if (hasWideScript(text)) 8 else 10) }
     )
+}
+
+/**
+ * Автоподбор размера по настоящей ширине, а не по числу букв: сингальские и другие широкие буквы не влезают
+ * уже при 7–10 символах. Сначала пробуем полный размер, поэтому слово, которое влезло, стоит одной раскладки.
+ */
+private data class ShrinkToFit(val max: Int, val min: Int) : androidx.compose.foundation.text.TextAutoSize {
+    override fun androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope.getFontSize(
+        constraints: androidx.compose.ui.unit.Constraints,
+        text: androidx.compose.ui.text.AnnotatedString
+    ): androidx.compose.ui.unit.TextUnit {
+        fun fits(size: Int): Boolean {
+            val r = performLayout(constraints, text, size.sp)
+            return !r.hasVisualOverflow && (r.lineCount == 0 || !r.isLineEllipsized(0))
+        }
+        if (fits(max)) return max.sp
+        var lo = min
+        var hi = max - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (fits(mid)) lo = mid else hi = mid - 1
+        }
+        return lo.sp
+    }
 }
