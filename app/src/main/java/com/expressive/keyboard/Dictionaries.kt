@@ -1075,7 +1075,7 @@ object Dictionaries {
         val app = context.applicationContext
         status = status + (code to "загрузка…")
         val r = runCatching { TypingPacks.install(app, code) }
-        status = if (r.isSuccess) status - code else status + (code to (r.exceptionOrNull()?.message ?: "ошибка"))
+        status = if (r.isSuccess) status - code else status + (code to (r.exceptionOrNull()?.message ?: tr("ошибка")))
         withContext(Dispatchers.Main) { version++ }
         if (r.isSuccess) WordPredictorEngine.invalidate(code) else tried.remove(code)
         r

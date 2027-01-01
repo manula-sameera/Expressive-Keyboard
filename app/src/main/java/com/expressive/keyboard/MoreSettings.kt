@@ -280,7 +280,7 @@ internal fun LanguagesPage(settings: KeyboardSettings) {
                     FilledTonalIconButton(onClick = {
                         save(enabled + lang)
                         if (settings.dictAutoDownload && !settings.incognito && lang.dict != null && !Dictionaries.isInstalled(context, lang.dict)) download(lang)
-                    }) { Icon(Icons.Rounded.Add, "Добавить") }
+                    }) { Icon(Icons.Rounded.Add, tr("Добавить")) }
                 }, onDict = null)
             } else key(dictVersion, "group:" + lang.groupKey) {
                 LanguageGroupRow(lang.groupKey, layouts, layouts.count { it in enabled }) { layoutsOf = lang.groupKey }
@@ -648,7 +648,7 @@ internal fun IconsPage(settings: KeyboardSettings) {
                             )
                         }
                         if (custom != null) {
-                            IconButton(onClick = { IconStore.reset(context, slot.id) }) { Icon(Icons.Rounded.RestartAlt, "Вернуть стандартную") }
+                            IconButton(onClick = { IconStore.reset(context, slot.id) }) { Icon(Icons.Rounded.RestartAlt, tr("Вернуть стандартную")) }
                         }
                     }
                 }
@@ -769,10 +769,10 @@ internal fun ToolbarPage(settings: KeyboardSettings) {
                         color = if (visible) cs.onSurface else cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     IconButton(onClick = { saveOrder(order.toMutableList().also { java.util.Collections.swap(it, i, i - 1) }) }, enabled = i > 0) {
-                        Icon(Icons.Rounded.KeyboardArrowUp, "Раньше")
+                        Icon(Icons.Rounded.KeyboardArrowUp, tr("Раньше"))
                     }
                     IconButton(onClick = { saveOrder(order.toMutableList().also { java.util.Collections.swap(it, i, i + 1) }) }, enabled = i < order.lastIndex) {
-                        Icon(Icons.Rounded.KeyboardArrowDown, "Позже")
+                        Icon(Icons.Rounded.KeyboardArrowDown, tr("Позже"))
                     }
                     Switch(
                         checked = visible,
@@ -899,7 +899,7 @@ internal fun LangLayoutDialog(lang: KeyboardLanguage, onDismiss: () -> Unit) {
                         }
                         items(presets) { (name, rows) ->
                             ListItem(
-                                headlineContent = { Text(name) },
+                                headlineContent = { Text(tr(name)) },
                                 modifier = Modifier.clickable { fill(rows.map(Languages::parseRowText)) }
                             )
                         }

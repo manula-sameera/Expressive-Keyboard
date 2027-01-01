@@ -685,9 +685,9 @@ object Languages {
     /** Язык из плагина: { "id", "name", "label", "locale", "rows": ["...", ...], "shift": {..}, "variants": {..} }. */
     fun parse(o: JSONObject, pluginId: String): KeyboardLanguage {
         val id = o.optString("id").trim().lowercase()
-        require(Regex("^[a-z]{2,3}([-_][a-z0-9]{2,8})?$").matches(id)) { "languages: id вида «xx» или «xx-yy»" }
-        val rowsArr = o.optJSONArray("rows") ?: throw IllegalArgumentException("languages.$id: нужны rows")
-        require(rowsArr.length() in 1..5) { "languages.$id: от 1 до 5 рядов" }
+        require(Regex("^[a-z]{2,3}([-_][a-z0-9]{2,8})?$").matches(id)) { tr("languages: id вида «xx» или «xx-yy»") }
+        val rowsArr = o.optJSONArray("rows") ?: throw IllegalArgumentException(tr("languages.{0}: нужны rows", id))
+        require(rowsArr.length() in 1..5) { tr("languages.{0}: от 1 до 5 рядов", id) }
         val rows = (0 until rowsArr.length()).map { i ->
             val v = rowsArr.get(i)
             if (v is org.json.JSONArray) (0 until min(v.length(), 14)).map { v.optString(it) }.filter { it.isNotEmpty() }

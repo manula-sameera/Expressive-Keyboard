@@ -3966,7 +3966,7 @@ private fun FreeLimitMiniTile(
             )
         }
         Text(
-            text = if (isSeconds) "$valueText м" else valueText,
+            text = if (isSeconds) tr("{0} м", valueText) else valueText,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             color = if (remaining == 0) cs.error else cs.onSurface,

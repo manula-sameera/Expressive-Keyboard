@@ -849,7 +849,7 @@ object GifCatalog {
         if (r != null && r.isSuccess && r.getOrThrow().items.isNotEmpty()) return@withContext r.getOrThrow()
         val g = if (giphy.isNotBlank()) runCatching { giphy(giphy, category, query, next) } else null
         if (g != null && g.isSuccess) return@withContext g.getOrThrow()
-        val err = (g?.exceptionOrNull() ?: r?.exceptionOrNull())?.message ?: "нет ответа"
+        val err = (g?.exceptionOrNull() ?: r?.exceptionOrNull())?.message ?: tr("нет ответа")
         GifPage(if (next == null) fallback(category, query) else emptyList(), null, err)
     }
 

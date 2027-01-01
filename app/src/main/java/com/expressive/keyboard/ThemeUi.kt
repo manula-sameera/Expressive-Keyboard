@@ -1073,7 +1073,7 @@ object ThemeEditor {
     }
 
     fun skin(): KeyboardSkin? = runCatching { SkinParser.parse(root().getJSONObject("skin")) }.getOrNull()
-    fun error(): String? = runCatching { SkinParser.parse(root().getJSONObject("skin")); null }.getOrElse { it.message ?: "ошибка" }
+    fun error(): String? = runCatching { SkinParser.parse(root().getJSONObject("skin")); null }.getOrElse { it.message ?: tr("ошибка") }
 
     fun preview(settings: KeyboardSettings): KeyboardSkin? = runCatching {
         val plugin = PluginParser.parse(json, false)

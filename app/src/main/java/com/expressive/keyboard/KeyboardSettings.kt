@@ -1026,7 +1026,7 @@ object KeyboardPrefs {
     /** Возвращает число применённых значений; настройки, отсутствующие в файле, возвращаются к значениям по умолчанию. */
     fun importJson(context: Context, raw: String): Int {
         val root = JSONObject(raw)
-        require(root.optString("format") == "expressive-keyboard-settings") { "Это не файл настроек клавиатуры" }
+        require(root.optString("format") == "expressive-keyboard-settings") { tr("Это не файл настроек клавиатуры") }
         val values = root.getJSONObject("values")
         val sp = prefs(context)
         val existingKeys = sp.all.keys.toList()

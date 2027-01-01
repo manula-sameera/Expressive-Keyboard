@@ -167,7 +167,7 @@ internal fun java.io.InputStream.readLimited(max: Int = 2 shl 20): String = use 
         val n = input.read(buf)
         if (n < 0) break
         out.write(buf, 0, n)
-        if (out.size() > max) throw java.io.IOException("ответ сервера слишком большой")
+        if (out.size() > max) throw java.io.IOException(tr("ответ сервера слишком большой"))
     }
     out.toString(Charsets.UTF_8.name())
 }
@@ -210,7 +210,7 @@ object CrashLog {
                 val text = buildString {
                     append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()))
                     append("  v").append(version).append("  Android ").append(android.os.Build.VERSION.RELEASE)
-                    append("  ").append(android.os.Build.MODEL).append("\nпоток: ").append(t.name).append("\n\n")
+                    append("  ").append(android.os.Build.MODEL).append("\nthread: ").append(t.name).append("\n\n")
                     append(android.util.Log.getStackTraceString(e))
                 }
                 java.io.File(app.filesDir, FILE).writeText(text.take(20_000))
