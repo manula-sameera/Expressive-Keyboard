@@ -401,7 +401,7 @@ internal fun HeaderBar(
                     HeaderMode.TOOLS -> ToolbarPill(state, actions, settings, palette)
                     HeaderMode.CANDIDATES -> CandidateStrip(candidates, actions, palette, font)
                     HeaderMode.SMS_CODE -> SmsCodeStrip(actions, palette, font)
-                    HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it) }
+                    HeaderMode.INLINE -> inline?.let { InlineSuggestionStrip(it, state.inlineTouch) }
                     HeaderMode.OFFER -> offer?.let { ClipOfferStrip(it, actions, palette, font, secret = state.clipOfferSecret) }
                     HeaderMode.CALCULATION -> state.calculation?.let {
                         SuggestionStrip(listOf(SuggestionChipModel.EMPTY, it, SuggestionChipModel.EMPTY), actions, palette, font)
@@ -2409,12 +2409,12 @@ private fun MorphIndicator(color: Color, modifier: Modifier) {
 
 /** Пароли, логины и карты от службы автозаполнения: система сама рисует чипы, мы их только расставляем. */
 @Composable
-internal fun InlineSuggestionStrip(views: List<android.view.View>) {
+internal fun InlineSuggestionStrip(views: List<android.view.View>, touch: InlineChipTouch) {
     // раньше показывали только чипы, целиком помещавшиеся в строку: чип карты широкий, и из нескольких
     // сохранённых карт был виден один. Теперь строка прокручивается, как в Gboard
     val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
     androidx.compose.ui.viewinterop.AndroidView(
-        factory = { InlineChipScroller(it) },
+        factory = { InlineChipScroller(it) { touch.touched(SystemClock.elapsedRealtime()) } },
         update = { it.setChips(views, gap) },
         modifier = Modifier.fillMaxWidth().height(40.dp)
     )
@@ -2426,7 +2426,11 @@ internal fun InlineSuggestionStrip(views: List<android.view.View>) {
  * передаёт свой clipBounds этой поверхности, поэтому после каждой прокрутки сами обрезаем каждый чип
  * по видимой части строки, а целиком скрытые прячем.
  */
-internal class InlineChipScroller(context: android.content.Context) : android.widget.HorizontalScrollView(context) {
+@android.annotation.SuppressLint("ViewConstructor")
+internal class InlineChipScroller(
+    context: android.content.Context,
+    private val onTouch: () -> Unit
+) : android.widget.HorizontalScrollView(context) {
     private val row = android.widget.LinearLayout(context).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
@@ -2437,6 +2441,14 @@ internal class InlineChipScroller(context: android.content.Context) : android.wi
         isHorizontalScrollBarEnabled = false
         overScrollMode = OVER_SCROLL_NEVER
         addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+    }
+
+    // нажатия на чипы получают их собственные окна; сюда приходит только прокрутка, и она вся наша
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean = true
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        onTouch()
+        return super.dispatchTouchEvent(ev)
     }
 
     fun setChips(views: List<android.view.View>, gap: Int) {

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.autofill.AutofillManager
@@ -116,7 +117,7 @@ internal fun AutofillPanel(
         if (state.inlineSuggestions.isNotEmpty()) {
             val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
             AndroidView(
-                factory = { InlineChipGrid(it) },
+                factory = { InlineChipGrid(it) { state.inlineTouch.touched(SystemClock.elapsedRealtime()) } },
                 update = { it.setChips(views, gap) },
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp)
             )
@@ -171,7 +172,7 @@ internal fun AutofillPanel(
  * их поверх окна, поэтому обрезаем каждый по видимой части сами (см. InlineChipScroller).
  */
 @SuppressLint("ViewConstructor")
-internal class InlineChipGrid(context: Context) : ScrollView(context) {
+internal class InlineChipGrid(context: Context, private val onTouch: () -> Unit) : ScrollView(context) {
     private var gap = 0
     private var chips: List<View> = emptyList()
 
@@ -206,6 +207,14 @@ internal class InlineChipGrid(context: Context) : ScrollView(context) {
     init {
         overScrollMode = OVER_SCROLL_NEVER
         addView(flow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    // нажатия на чипы получают их собственные окна; сюда приходит только прокрутка, и она вся наша
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean = true
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        onTouch()
+        return super.dispatchTouchEvent(ev)
     }
 
     fun setChips(views: List<View>, gap: Int) {

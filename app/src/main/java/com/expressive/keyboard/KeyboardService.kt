@@ -724,6 +724,7 @@ class ComposeKeyboardService : InputMethodService(),
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         inputGeneration++
         super.onStartInput(attribute, restarting)
+        dropStaleInline()
         composing = ""
         composingStart = -1
         undo = null
@@ -907,8 +908,13 @@ class ComposeKeyboardService : InputMethodService(),
             kb.inlineSuggestions = emptyList()
             return false
         }
+        inlineClearJob?.cancel()
         if (list.isEmpty()) {
-            kb.inlineSuggestions = emptyList()
+            if (kb.inlineSuggestions.isEmpty()) return true
+            inlineClearJob = serviceScope.launch {
+                delay(InlineChipTouch.EMPTY_DELAY_MS)
+                if (!kb.inlineTouch.keepOnEmpty(SystemClock.elapsedRealtime())) kb.inlineSuggestions = emptyList()
+            }
             return true
         }
         val views = arrayOfNulls<View>(list.size)
@@ -916,6 +922,7 @@ class ComposeKeyboardService : InputMethodService(),
         fun done() {
             if (--left == 0 && gen == inlineGeneration) {
                 // закреплённые подсказки (значок службы автозаполнения) — в конец, как у Gboard
+                kb.inlineTouch.reset()
                 kb.inlineSuggestions = list.indices.filter { views[it] != null }
                     .sortedBy { if (list[it].info.isPinned) 1 else 0 }.map { views[it]!! }
                 // подсказка пришла вместе с SMS — это тот же код от службы автозаполнения, и он вставляется
@@ -931,13 +938,25 @@ class ComposeKeyboardService : InputMethodService(),
             runCatching {
                 s.inflate(this, size, mainExecutor) { v ->
                     // запись выбрана в панели автозаполнения — поле заполнит служба, а мы возвращаем клавиши
-                    v?.setOnClickListener { if (kb.panel == ActivePanel.AUTOFILL) kb.panel = ActivePanel.KEYBOARD }
+                    v?.setOnClickListener {
+                        if (kb.panel == ActivePanel.AUTOFILL) kb.panel = ActivePanel.KEYBOARD
+                        if (kb.inlineTouch.kept) dropStaleInline() else kb.inlineTouch.reset()
+                    }
                     views[i] = v
                     done()
                 }
             }.onFailure { done() }
         }
         return true
+    }
+
+    private var inlineClearJob: Job? = null
+
+    /** Чипы, оставленные после прокрутки (см. InlineChipTouch) или ждущие уборки, больше не относятся к полю. */
+    private fun dropStaleInline() {
+        if (kb.inlineTouch.kept || inlineClearJob?.isActive == true) kb.inlineSuggestions = emptyList()
+        inlineClearJob?.cancel()
+        kb.inlineTouch.reset()
     }
 
     private var autofillWait: Job? = null
@@ -991,6 +1010,7 @@ class ComposeKeyboardService : InputMethodService(),
         invalidatePredictions()
         inputGeneration++
         inlineGeneration++
+        dropStaleInline()
         kb.inlineSuggestions = emptyList()
         composing = ""
         composingStart = -1
@@ -1524,6 +1544,8 @@ class ComposeKeyboardService : InputMethodService(),
             return
         }
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // текст поменялся — оставленные после прокрутки чипы уступают подсказкам слов
+        if (kb.inlineTouch.kept && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) dropStaleInline()
         if (ScriptHost.has("selection")) ScriptHost.emit("selection", mapOf("start" to newSelStart, "end" to newSelEnd))
         // в поле появился текст — панель функций уступает подсказкам сразу, без ожидания предсказаний
         if (newSelStart > 0 || newSelEnd > 0 || candidatesEnd > 0) {
